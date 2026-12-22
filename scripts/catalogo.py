@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genera server/catalogo.json con dimensioni e impronte SHA-256 ufficiali.
+"""Genera core/catalogo.json con dimensioni e impronte SHA-256 ufficiali.
 
 Le impronte arrivano da Hugging Face (modelli) e GitHub (motore llama.cpp).
 Si esegue da GitHub Actions; se manca un dato il programma si ferma.
@@ -18,7 +18,20 @@ MODELLI = [
      "Migliore qualita'; consigliata una scheda grafica da 8 GB", 16, 16384, "Apache 2.0"),
     ("qwen4-35b-a3b", "Qwen4 35B A3B", "unsloth/Qwen4-35B-A3B-GGUF", r".*UD-IQ4_XS.*\.gguf",
      "Il piu' capace: 32 GB di RAM e scheda grafica da 16 GB", 32, 32768, "Apache 2.0"),
+    ("qwen2.5-coder-7b", "Qwen2.5 Coder 7B", "unsloth/Qwen2.5-Coder-7B-Instruct-GGUF", r"Qwen2\.5-Coder-7B-Instruct-Q4_K_M\.gguf",
+     "Programmazione su PC con 16 GB di RAM", 16, 16384, "Apache 2.0"),
+    ("devstral-small-2", "Devstral Small 2 24B", "unsloth/Devstral-Small-2-24B-Instruct-2512-GGUF", r"Devstral-Small-2-24B-Instruct-2512-Q4_K_M\.gguf",
+     "Programmazione, CAD e giochi: ideale con 16 GB di memoria video", 32, 32768, "Apache 2.0"),
+    ("qwen3-coder-30b", "Qwen3 Coder 30B A3B", "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", r"Qwen3-Coder-30B-A3B-Instruct-Q4_K_M\.gguf",
+     "Programmazione veloce: 32 GB di RAM", 32, 32768, "Apache 2.0"),
 ]
+ADATTO = {
+    "qwen4-35b-a3b": ["chat", "traduzione", "ricerca", "codice", "cad", "giochi"],
+    "devstral-small-2": ["codice", "cad", "giochi"], "qwen3-coder-30b": ["codice", "giochi", "cad"], "qwen2.5-coder-7b": ["codice", "giochi", "cad"],
+    "qwen3.5-9b": ["chat", "traduzione", "ricerca"], "qwen3.5-4b": ["chat", "traduzione", "ricerca"],
+    "qwen3.5-2b": ["chat"], "qwen3.5-0.8b": ["chat"],
+    "flux2-klein-4b": ["immagine", "modifica"], "z-image-turbo": ["immagine"], "wan2.2-5b": ["video"],
+}
 # Immagini e video: ogni file porta l'opzione con cui va passato al motore.
 VISIVI = [
     ("flux2-klein-4b", "immagine", "FLUX.2 klein 4B", "Crea e modifica immagini; consigliati 12-16 GB di memoria video", 16, "Apache 2.0",
@@ -101,9 +114,11 @@ def main():
             nomi = nomi or [a["name"] for a in rel["assets"]]
         else:
             avvisi.append(f"motore {m} non trovato; ci sono {nomi}")
-    os.makedirs("server", exist_ok=True)
-    json.dump({"motori": motori, "modelli": modelli}, open("server/catalogo.json", "w"), indent=2, ensure_ascii=False)
-    open("server/catalogo.avvisi.txt", "w").write("\n".join(avvisi))
+    os.makedirs("core", exist_ok=True)
+    for m in modelli:
+        m["adatto_a"] = ADATTO.get(m["id"], [])
+    json.dump({"motori": motori, "modelli": modelli}, open("core/catalogo.json", "w"), indent=2, ensure_ascii=False)
+    open("core/catalogo.avvisi.txt", "w").write("\n".join(avvisi))
     print("\n".join(avvisi) or "ok")
 
 main()
