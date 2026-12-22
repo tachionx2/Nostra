@@ -1,0 +1,27 @@
+[package]
+name = "nostra-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+calamine = "0.30"
+flate2 = "1"
+futures-util = "0.3"
+iroh = "1.7"
+pdf-extract = "0.9"
+rand = "0.9"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json", "stream", "http2"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sysinfo = "0.37"
+tar = "0.4"
+tokio = { version = "1", features = ["full"] }
+zip = { version = "5", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Foundation"] }

@@ -30,7 +30,7 @@ ADATTO = {
     "devstral-small-2": ["codice", "cad", "giochi"], "qwen3-coder-30b": ["codice", "giochi", "cad"], "qwen2.5-coder-7b": ["codice", "giochi", "cad"],
     "qwen3.5-9b": ["chat", "traduzione", "ricerca"], "qwen3.5-4b": ["chat", "traduzione", "ricerca"],
     "qwen3.5-2b": ["chat"], "qwen3.5-0.8b": ["chat"],
-    "flux2-klein-4b": ["immagine", "modifica"], "z-image-turbo": ["immagine"], "wan2.2-5b": ["video"],
+    "flux2-klein-4b": ["immagine", "modifica"], "z-image-turbo": ["immagine"], "wan2.2-5b": ["video"], "trellis2-4b": ["3d"],
 }
 # Immagini e video: ogni file porta l'opzione con cui va passato al motore.
 VISIVI = [
@@ -49,6 +49,9 @@ VISIVI = [
       ("--t5xxl", "city96/umt5-xxl-encoder-gguf", r"umt5-xxl-encoder-Q4_K_M\.gguf"),
       ("--vae", "Comfy-Org/Wan_2.2_ComfyUI_Repackaged", r"split_files/vae/wan2\.2_vae\.safetensors")],
      ["-M", "vid_gen", "--cfg-scale", "5.0", "--flow-shift", "3.0"], True),
+    ("trellis2-4b", "3d", "TRELLIS.2 4B", "Da un'immagine a un modello 3D con materiali (GLB); scheda grafica da 16 GB", 16, "MIT (DINOv3: licenza Meta)",
+     [("", "ilintar/trellis2-gguf", n + r"\.gguf") for n in ("birefnet", "dinov3", "ss_flow", "ss_dec", "shape_flow_512",
+        "shape_flow_1024", "shape_dec", "tex_flow_512", "tex_flow_1024", "tex_dec")], [], True),
 ]
 MOTORI = {
     "llama": ("ggml-org/llama.cpp", {
@@ -58,6 +61,7 @@ MOTORI = {
     "sd": ("leejet/stable-diffusion.cpp", {
         "windows-x64": r"sd-.*bin-win-vulkan-x64\.zip",
         "linux-x64": r"sd-.*bin-Linux-Ubuntu-24\.04-x86_64\.zip"}),
+    "trellis": ("pwilkin/trellis.cpp", {"windows-x64": r"trellis-vulkan-windows-x64\.zip"}),
 }
 
 def leggi(url):
