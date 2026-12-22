@@ -19,9 +19,32 @@ MODELLI = [
     ("qwen4-35b-a3b", "Qwen4 35B A3B", "unsloth/Qwen4-35B-A3B-GGUF", r".*UD-IQ4_XS.*\.gguf",
      "Il piu' capace: 32 GB di RAM e scheda grafica da 16 GB", 32, 32768, "Apache 2.0"),
 ]
-MOTORE = {
-    "windows-x64": r"llama-b\d+-bin-win-vulkan-x64\.zip",
-    "linux-x64": r"llama-b\d+-bin-ubuntu-x64\.tar\.gz",
+# Immagini e video: ogni file porta l'opzione con cui va passato al motore.
+VISIVI = [
+    ("flux2-klein-4b", "immagine", "FLUX.2 klein 4B", "Crea e modifica immagini; consigliati 12-16 GB di memoria video", 16, "Apache 2.0",
+     [("--diffusion-model", "leejet/FLUX.2-klein-4B-GGUF", r"flux-2-klein-4b-Q8_0\.gguf"),
+      ("--llm", "unsloth/Qwen3-4B-GGUF", r"Qwen3-4B-Q4_K_M\.gguf"),
+      ("--vae", "Comfy-Org/flux2-klein-4B", r"split_files/vae/flux2-vae\.safetensors")],
+     ["--cfg-scale", "1.0", "--steps", "4"], True),
+    ("z-image-turbo", "immagine", "Z-Image Turbo", "Immagini fotografiche con poca memoria video", 16, "Apache 2.0",
+     [("--diffusion-model", "leejet/Z-Image-Turbo-GGUF", r"z_image_turbo-Q4_K\.gguf"),
+      ("--llm", "unsloth/Qwen3-4B-Instruct-2507-GGUF", r"Qwen3-4B-Instruct-2507-Q4_K_M\.gguf"),
+      ("--vae", "Comfy-Org/z_image_turbo", r"split_files/vae/ae\.safetensors")],
+     ["--cfg-scale", "1.0", "--steps", "8"], False),
+    ("wan2.2-5b", "video", "Wan 2.2 5B", "Video brevi da testo o da un'immagine; molto lento senza scheda grafica", 32, "Apache 2.0",
+     [("--diffusion-model", "QuantStack/Wan2.2-TI2V-5B-GGUF", r"Wan2\.2-TI2V-5B-Q4_K_M\.gguf"),
+      ("--t5xxl", "city96/umt5-xxl-encoder-gguf", r"umt5-xxl-encoder-Q4_K_M\.gguf"),
+      ("--vae", "Comfy-Org/Wan_2.2_ComfyUI_Repackaged", r"split_files/vae/wan2\.2_vae\.safetensors")],
+     ["-M", "vid_gen", "--cfg-scale", "5.0", "--flow-shift", "3.0"], True),
+]
+MOTORI = {
+    "llama": ("ggml-org/llama.cpp", {
+        "windows-x64": r"llama-b\d+-bin-win-vulkan-x64\.zip",
+        "linux-x64": r"llama-b\d+-bin-ubuntu-x64\.tar\.gz",
+        "android-arm64": r"llama-b\d+-bin-android-arm64\.tar\.gz"}),
+    "sd": ("leejet/stable-diffusion.cpp", {
+        "windows-x64": r"sd-.*bin-win-vulkan-x64\.zip",
+        "linux-x64": r"sd-.*bin-Linux-Ubuntu-24\.04-x86_64\.zip"}),
 }
 
 def leggi(url):
@@ -44,21 +67,43 @@ def main():
         if not file:
             avvisi.append(f"{repo}: nessun file per {rx}; ci sono {[f['path'] for f in albero if f['path'].endswith('.gguf')]}")
             continue
-        modelli.append({"id": id_, "nome": nome, "descrizione": descr, "ram_gb": ram, "contesto": ctx, "licenza": lic,
+        modelli.append({"id": id_, "tipo": "testo", "nome": nome, "descrizione": descr, "ram_gb": ram, "contesto": ctx, "licenza": lic,
             "file": [{"nome": f["path"].split("/")[-1], "byte": f["size"], "sha256": f["lfs"]["oid"],
                       "url": f"https://huggingface.co/{repo}/resolve/{rev}/{f['path']}"} for f in file]})
-    motore = None
-    for rel in leggi("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30"):
-        trovati = {}
-        for so, rx in MOTORE.items():
-            for a in rel["assets"]:
-                if re.fullmatch(rx, a["name"]) and (a.get("digest") or "").startswith("sha256:"):
-                    trovati[so] = {"nome": a["name"], "byte": a["size"], "sha256": a["digest"][7:], "url": a["browser_download_url"]}
-        if len(trovati) == len(MOTORE):
-            motore = {"versione": rel["tag_name"], "file": trovati}; break
-    json.dump({"motore": motore, "modelli": modelli}, open("server/catalogo.json", "w"), indent=2, ensure_ascii=False)
+    for id_, tipo, nome, descr, ram, lic, parti, arg, rif in VISIVI:
+        file, ok = [], True
+        for opz, repo, rx in parti:
+            try:
+                rev = leggi(f"https://huggingface.co/api/models/{repo}")["sha"]
+                albero = leggi(f"https://huggingface.co/api/models/{repo}/tree/{rev}?recursive=true")
+            except Exception as e:
+                avvisi.append(f"{repo}: {e}"); ok = False; continue
+            t = [f for f in albero if f.get("lfs") and re.fullmatch(rx, f["path"])]
+            if not t:
+                avvisi.append(f"{repo}: nessun file per {rx}; ci sono {[f['path'] for f in albero if f.get('lfs')][:60]}"); ok = False; continue
+            f = t[0]
+            file.append({"nome": f["path"].split("/")[-1], "opzione": opz, "byte": f["size"], "sha256": f["lfs"]["oid"],
+                         "url": f"https://huggingface.co/{repo}/resolve/{rev}/{f['path']}"})
+        if ok:
+            modelli.append({"id": id_, "tipo": tipo, "nome": nome, "descrizione": descr, "ram_gb": ram, "licenza": lic,
+                            "argomenti": arg, "riferimenti": rif, "file": file})
+    motori = {}
+    for m, (repo, voluti) in MOTORI.items():
+        nomi = []
+        for rel in leggi(f"https://api.github.com/repos/{repo}/releases?per_page=30"):
+            trovati = {}
+            for so, rx in voluti.items():
+                for a in rel["assets"]:
+                    if re.fullmatch(rx, a["name"]) and (a.get("digest") or "").startswith("sha256:"):
+                        trovati[so] = {"nome": a["name"], "byte": a["size"], "sha256": a["digest"][7:], "url": a["browser_download_url"]}
+            if len(trovati) == len(voluti):
+                motori[m] = {"versione": rel["tag_name"], "file": trovati}; break
+            nomi = nomi or [a["name"] for a in rel["assets"]]
+        else:
+            avvisi.append(f"motore {m} non trovato; ci sono {nomi}")
+    os.makedirs("server", exist_ok=True)
+    json.dump({"motori": motori, "modelli": modelli}, open("server/catalogo.json", "w"), indent=2, ensure_ascii=False)
     open("server/catalogo.avvisi.txt", "w").write("\n".join(avvisi))
     print("\n".join(avvisi) or "ok")
-    if not motore: sys.exit("motore non trovato")
 
 main()
