@@ -1,25 +1,25 @@
 {
   "motori": {
     "llama": {
-      "versione": "b13644",
+      "versione": "b13646",
       "file": {
         "windows-x64": {
-          "nome": "llama-b13644-bin-win-vulkan-x64.zip",
-          "byte": 31158048,
-          "sha256": "b11d217d97d09ababc9d4bdb38e3cb38b8cfd71680deb4918c99f227faad51ce",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13644/llama-b13644-bin-win-vulkan-x64.zip"
+          "nome": "llama-b13646-bin-win-vulkan-x64.zip",
+          "byte": 31158685,
+          "sha256": "f4772ce61fcce3045f6808fb7e73ef8cd07355d2f1f4f65f27f10a52d3b16913",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13646/llama-b13646-bin-win-vulkan-x64.zip"
         },
         "linux-x64": {
-          "nome": "llama-b13644-bin-ubuntu-x64.tar.gz",
-          "byte": 24814171,
-          "sha256": "6f7926a8804eb195776525b5bb8ef40f42e33e457faed46715a13c8faa58e94c",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13644/llama-b13644-bin-ubuntu-x64.tar.gz"
+          "nome": "llama-b13646-bin-ubuntu-x64.tar.gz",
+          "byte": 24814510,
+          "sha256": "4cee7443154a78480f0ffab06b583cd0cdcd62677d9ab16bade41e4936dd7d1f",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13646/llama-b13646-bin-ubuntu-x64.tar.gz"
         },
         "android-arm64": {
-          "nome": "llama-b13644-bin-android-arm64.tar.gz",
-          "byte": 88963563,
-          "sha256": "896132227954cec8bb96e0023493f2bb821855283a59fb3ee44cf399411f64bf",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13644/llama-b13644-bin-android-arm64.tar.gz"
+          "nome": "llama-b13646-bin-android-arm64.tar.gz",
+          "byte": 88959725,
+          "sha256": "cde23cc3e0bdeaf0f4eb9454543bfda4da49c023b62cd1d8a8c91665170de145",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13646/llama-b13646-bin-android-arm64.tar.gz"
         }
       }
     },
