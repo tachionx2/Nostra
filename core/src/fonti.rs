@@ -1,6 +1,6 @@
 //! Conoscenza: documenti dei progetti (ricerca locale), web, enciclopedia e articoli scientifici.
 use crate::{adesso, casuale, db::Db};
-use anyhow::{bail, ensure, Result};
+use anyhow::{Context, Result, bail, ensure};
 use serde_json::{json, Value};
 use std::io::{Cursor, Read};
 
@@ -211,6 +211,83 @@ async fn searxng(h: &reqwest::Client, base: &str, q: &str) -> Result<Vec<Value>>
     Ok(v["results"].as_array().into_iter().flatten().take(6).map(|x| json!({"titolo": corto(x["title"].as_str().unwrap_or(""), 200), "url": x["url"], "origine": "Web", "testo": corto(x["content"].as_str().unwrap_or(""), 700)})).collect())
 }
 
+/// Titoli e riassunti da un flusso RSS.
+pub fn leggi_rss(x: &str, origine: &str) -> Vec<Value> {
+    let campo = |e: &str, t: &str| e.split_once(&format!("<{t}>")).or_else(|| e.split_once(&format!("<{t} ")).and_then(|r| r.1.split_once('>'))).and_then(|r| r.1.split_once(&format!("</{t}>"))).map(|r| r.0.replace("<![CDATA[", "").replace("]]>", "").trim().to_string()).unwrap_or_default();
+    x.split("<item>").skip(1).take(6).map(|e| {
+        let titolo = corto(&campo(e, "title"), 250);
+        // Le descrizioni sono HTML codificato: si decodifica prima e si puliscono i tag dopo.
+        let d = campo(e, "description").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace("&nbsp;", " ");
+        json!({"titolo": titolo, "url": campo(e, "link").replace("&amp;", "&"), "origine": origine, "testo": format!("({}) {}. {}", campo(e, "pubDate"), titolo, corto(&d, 600))})
+    }).collect()
+}
+async fn rss(h: &reqwest::Client, u: Url, origine: &str) -> Result<Vec<Value>> {
+    Ok(leggi_rss(&h.get(u).timeout(std::time::Duration::from_secs(20)).send().await?.error_for_status()?.text().await?, origine))
+}
+async fn openalex(h: &reqwest::Client, q: &str) -> Result<Vec<Value>> {
+    let v = json_da(h, url("https://api.openalex.org/works", &[("search", q), ("per-page", "5"), ("filter", "has_abstract:true")])?).await?;
+    Ok(v["results"].as_array().into_iter().flatten().map(|x| {
+        // Il riassunto arriva come elenco parola → posizioni.
+        let mut p: Vec<(u64, &str)> = x["abstract_inverted_index"].as_object().into_iter().flatten().flat_map(|(w, k)| k.as_array().into_iter().flatten().filter_map(move |i| i.as_u64().map(|i| (i, w.as_str())))).collect();
+        p.sort();
+        let testo = p.iter().map(|y| y.1).collect::<Vec<_>>().join(" ");
+        let libero = x["best_oa_location"]["pdf_url"].as_str().or(x["open_access"]["oa_url"].as_str());
+        json!({"titolo": corto(x["display_name"].as_str().unwrap_or(""), 250), "url": libero.or(x["doi"].as_str()).or(x["id"].as_str()), "origine": if libero.is_some() { "OpenAlex, testo libero" } else { "OpenAlex" },
+               "testo": format!("({}, {} citazioni) {}", x["publication_year"], x["cited_by_count"], corto(&testo, 1100))})
+    }).collect())
+}
+async fn semantic_scholar(h: &reqwest::Client, q: &str) -> Result<Vec<Value>> {
+    let v = json_da(h, url("https://api.semanticscholar.org/graph/v1/paper/search", &[("query", q), ("limit", "5"), ("fields", "title,abstract,year,url,openAccessPdf,citationCount")])?).await?;
+    Ok(v["data"].as_array().into_iter().flatten().map(|x| {
+        let pdf = x["openAccessPdf"]["url"].as_str().filter(|u| u.starts_with("http"));
+        json!({"titolo": corto(x["title"].as_str().unwrap_or(""), 250), "url": pdf.or(x["url"].as_str()), "origine": "Semantic Scholar",
+               "testo": x["abstract"].as_str().map(|a| format!("({}, {} citazioni) {}", x["year"], x["citationCount"], corto(a, 1100))).unwrap_or_default()})
+    }).collect())
+}
+async fn doaj(h: &reqwest::Client, q: &str) -> Result<Vec<Value>> {
+    let mut u = Url::parse("https://doaj.org/api/search/articles/")?;
+    u.path_segments_mut().map_err(|_| anyhow::anyhow!("indirizzo"))?.pop_if_empty().push(q);
+    u.query_pairs_mut().append_pair("pageSize", "4");
+    let v = json_da(h, u).await?;
+    Ok(v["results"].as_array().into_iter().flatten().map(|x| { let b = &x["bibjson"]; json!({"titolo": corto(b["title"].as_str().unwrap_or(""), 250), "url": b["link"][0]["url"], "origine": "DOAJ, accesso libero", "testo": format!("({}) {}", b["year"].as_str().unwrap_or(""), corto(b["abstract"].as_str().unwrap_or(""), 1100))}) }).collect())
+}
+
+/// Un indirizzo della rete di casa non va mai aperto per conto di un utente.
+fn pubblico(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(a) => { let o = a.octets(); !(a.is_private() || a.is_loopback() || a.is_link_local() || a.is_unspecified() || a.is_multicast() || a.is_broadcast() || o[0] == 0 || o[0] >= 240 || (o[0] == 100 && (64..128).contains(&o[1])) || (o[0] == 198 && (o[1] == 18 || o[1] == 19))) }
+        std::net::IpAddr::V6(a) => match a.to_ipv4() { Some(v) => pubblico(v.into()), None => { let s = a.segments()[0]; (0x2000..0x4000).contains(&s) && s != 0x2002 } },
+    }
+}
+/// Legge una pagina o un PDF indicato dall'utente. Ogni passaggio controlla l'indirizzo e si collega proprio a quello controllato.
+pub async fn pagina(indirizzo: &str) -> Result<Value> {
+    use futures_util::StreamExt;
+    let mut u = Url::parse(indirizzo)?;
+    for _ in 0..5 {
+        ensure!(["http", "https"].contains(&u.scheme()) && [None, Some(80), Some(443)].contains(&u.port()), "indirizzo non ammesso");
+        let host = u.host_str().context("indirizzo non valido")?.trim_matches(['[', ']']).to_string();
+        let ip: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), u.port_or_known_default().unwrap_or(443))).await?.collect();
+        ensure!(!ip.is_empty() && ip.iter().all(|x| pubblico(x.ip())), "indirizzo non pubblico");
+        let h = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).no_proxy().resolve_to_addrs(&host, &ip).user_agent("Nostra/0.1 (https://github.com/tachionx2/Nostra)").timeout(std::time::Duration::from_secs(30)).build()?;
+        let r = h.get(u.clone()).send().await?;
+        if r.status().is_redirection() {
+            u = u.join(r.headers().get("location").and_then(|l| l.to_str().ok()).context("rinvio senza destinazione")?)?;
+            continue;
+        }
+        let r = r.error_for_status()?;
+        let tipo = r.headers().get("content-type").and_then(|x| x.to_str().ok()).unwrap_or("").to_lowercase();
+        let nome = if tipo.contains("pdf") { "x.pdf" } else if tipo.contains("html") { "x.html" } else if tipo.starts_with("text/") || tipo.contains("json") || tipo.contains("xml") { "x.txt" } else { bail!("tipo di file non leggibile") };
+        let (mut b, mut s) = (vec![], r.bytes_stream());
+        while let Some(x) = s.next().await { b.extend_from_slice(&x?); ensure!(b.len() < 20_000_000, "pagina troppo grande"); }
+        let titolo = String::from_utf8_lossy(&b[..b.len().min(200_000)]).split_once("<title").and_then(|x| x.1.split_once('>')).and_then(|x| x.1.split_once("</title>")).map(|x| corto(x.0, 200)).filter(|x| !x.is_empty()).unwrap_or(u.to_string());
+        let t = tokio::task::spawn_blocking(move || testo_da(nome, &b)).await??;
+        let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+        ensure!(t.chars().count() > 40, "la pagina non contiene testo leggibile");
+        return Ok(json!({"titolo": titolo, "url": u.to_string(), "origine": "Pagina indicata", "testo": t.chars().take(12000).collect::<String>()}));
+    }
+    bail!("troppi rinvii")
+}
+
 /// Ricerca in rete. `quale`: "web" oppure "paper". Una fonte che non risponde non ferma le altre.
 pub async fn in_rete(h: &reqwest::Client, quale: &str, originale: &str, inglese: &str, searx: Option<String>) -> (Vec<Value>, Vec<String>) {
     let mut out = vec![];
@@ -220,10 +297,20 @@ pub async fn in_rete(h: &reqwest::Client, quale: &str, originale: &str, inglese:
         Err(_) => mute.push(n.to_string()),
     };
     if quale == "paper" {
-        let (a, b, c) = tokio::join!(europepmc(h, inglese), arxiv(h, inglese), crossref(h, inglese));
+        let (a, b, c, d, e, f) = tokio::join!(europepmc(h, inglese), arxiv(h, inglese), crossref(h, inglese), openalex(h, inglese), semantic_scholar(h, inglese), doaj(h, inglese));
+        metti("OpenAlex", d);
         metti("Europe PMC", a);
         metti("arXiv", b);
         metti("Crossref", c);
+        metti("Semantic Scholar", e);
+        metti("DOAJ", f);
+    } else if quale == "notizie" {
+        let g = url("https://news.google.com/rss/search", &[("q", originale), ("hl", "it"), ("gl", "IT"), ("ceid", "IT:it")]);
+        let b = url("https://www.bing.com/news/search", &[("q", originale), ("format", "rss"), ("setlang", "it")]);
+        let (g, b) = tokio::join!(async { rss(h, g?, "Google News").await }, async { rss(h, b?, "Bing News").await });
+        if let Some(s) = searx.filter(|s| !s.is_empty()) { metti("SearXNG", searxng(h, &s, originale).await); }
+        metti("Bing News", b);
+        metti("Google News", g);
     } else {
         let (a, b, c) = tokio::join!(wikipedia(h, "it", originale), wikipedia(h, "en", inglese), github(h, inglese));
         if let Some(s) = searx.filter(|s| !s.is_empty()) {
@@ -252,6 +339,18 @@ pub async fn in_rete(h: &reqwest::Client, quale: &str, originale: &str, inglese:
 #[cfg(test)]
 mod prove {
     use super::*;
+    #[test]
+    fn rss_e_indirizzi() {
+        let v = leggi_rss("<rss><item><title><![CDATA[Uno & due]]></title><link>https://a.it/x?a=1&amp;b=2</link><pubDate>Wed, 23 Dec</pubDate><description>&lt;a href=\"z\"&gt;Testo&lt;/a&gt;</description></item></rss>", "N");
+        assert_eq!(v[0]["url"], "https://a.it/x?a=1&b=2");
+        assert!(v[0]["testo"].as_str().unwrap().contains("Testo") && !v[0]["testo"].as_str().unwrap().contains("href"), "{v:?}");
+        for x in ["127.0.0.1", "192.168.1.1", "10.0.0.1", "169.254.1.1", "100.64.0.1", "::1", "fe80::1", "fd00::1", "::ffff:192.168.1.1", "0.0.0.0"] { assert!(!pubblico(x.parse().unwrap()), "{x}"); }
+        assert!(pubblico("1.1.1.1".parse().unwrap()) && pubblico("2606:4700::1111".parse().unwrap()));
+    }
+    #[tokio::test]
+    async fn pagine_private_rifiutate() {
+        for u in ["http://127.0.0.1/", "http://localhost/", "http://192.168.1.1/", "https://[::1]/", "file:///etc/passwd", "http://127.0.0.1:47801/"] { assert!(pagina(u).await.is_err(), "{u}"); }
+    }
     #[test]
     fn documenti_e_ricerca() {
         let d = std::env::temp_dir().join(format!("nostra-{}", casuale(4)));

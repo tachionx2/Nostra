@@ -17,7 +17,7 @@ try:
         try: G = open(os.path.join(D, "gettone")).read(); api("ciao"); break
         except OSError: assert p.poll() is None, "chiuso"
     pr = api("progetto_salva", nome="Spento", tipo="script")[0]["id"]
-    assert "spenta" in api("officina_esegui", progetto=pr, azione="esegui")[0].get("errore", ""), "l'officina deve nascere spenta"
+    assert "spento" in api("officina_esegui", progetto=pr, azione="esegui")[0].get("errore", ""), "l'officina deve nascere spenta"
     api("officina_attiva", attiva=True)
     print("trovati:", {x["id"]: x["percorso"] for x in api("programmi")[0]["programmi"] if x["percorso"]})
     for v in sys.argv[2:]:

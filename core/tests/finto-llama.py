@@ -17,6 +17,8 @@ class H(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"choices": [{"message": {"content": "optical metasurface"}}]}).encode()); return
         if "24 mesi" in sis: t = "Dura 24 mesi [1]."
         elif "Rispondi SOLO" in sis: t = "Non trovo questa informazione nei documenti."
+        elif "gioco rotto" in ult and "compare questo errore" not in ult: t = "### FILE: index.html\n```html\n<h1>Rotto</h1><script>nonEsiste()</script>\n```\n"
+        elif "compare questo errore" in ult: t = "### FILE: index.html\n```html\n<h1>Riparato</h1>\n```\n"
         elif "app web" in ult: t = "Ecco\n### FILE: index.html\n```html\n<h1>Ciao</h1>\n```\nFatto."
         elif "lento" in ult: t = "parola " * 200
         else: t = f"Eco: {ult} ({len(r['messages'])} messaggi) à €"

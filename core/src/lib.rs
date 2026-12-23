@@ -1,4 +1,5 @@
 //! Il "cervello" di Nostra: lo stesso codice gira nel server PC e nell'app Android.
+pub mod automatico;
 pub mod cervello;
 pub mod coda;
 pub mod codice;

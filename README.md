@@ -5,7 +5,8 @@ La tua AI, a casa tua, ovunque sei. Nostra fa girare modelli aperti sul tuo PC W
 ## Cosa fa
 
 - **Chat e progetti** con istruzioni, documenti e risposte approvate, anche per assistenza clienti e FAQ, con citazione delle fonti.
-- **Ricerca** in rete e tra gli articoli scientifici (arXiv, Europe PMC/PubMed, Crossref).
+- **Tutto automatico**: scrivi cosa ti serve e Nostra sceglie modello, fonti e strumenti, crea il progetto, prova il risultato e corregge gli errori.
+- **Ricerca** in rete, notizie, pagine indicate e articoli scientifici ad accesso aperto (arXiv, Europe PMC/PubMed, OpenAlex, Semantic Scholar, Crossref, DOAJ).
 - **Codice**: app web e giochi da provare subito, app Android con APK costruito su GitHub, pubblicazione su Netlify.
 - **Scienza**: calcoli Python eseguiti davvero (numpy, scipy, sympy, matplotlib) con una libreria di formule verificate per ottica, fotonica, plasmonica, plasmi, astrofisica, chimica e meccanica.
 - **CAD e 3D**: pezzi parametrici con esportazione STEP, STL, GLB, OBJ; modelli 3D da un'immagine.

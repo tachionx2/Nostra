@@ -1,5 +1,5 @@
 //! Centro di controllo: utenti, permessi, progetti, chat, lavori e manutenzione.
-use crate::{adesso, casuale, coda::Coda, codice, db::Db, fonti, motori::*, programmi, segreti, sha256};
+use crate::{adesso, automatico, casuale, coda::Coda, codice, db::Db, fonti, motori::*, programmi, segreti, sha256};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use futures_util::StreamExt;
 use serde_json::{json, Value};
@@ -210,9 +210,13 @@ impl Cervello {
         if let Some(m) = self.db.impostazione(&format!("compito.{compito}")).and_then(|id| c.modelli.iter().filter(usabile).find(|m| m.id == id)) {
             return Ok(m.clone());
         }
-        let ram = ram_totale();
+        let ram = ram_totale() + video_gb();
         c.modelli.iter().filter(usabile)
-            .max_by_key(|m| (m.adatto_a.iter().any(|a| a == compito || (compito == "scienza" && a == "ricerca")), m.ram_gb <= ram + 1, m.ram_gb))
+            .max_by_key(|m| {
+                // Entra davvero in memoria? Altrimenti il PC userebbe il disco e risponderebbe lentissimo.
+                let entra = m.byte() / 1_000_000 < ram * 850;
+                (entra, m.adatto_a.iter().any(|a| a == compito || (compito == "scienza" && a == "ricerca")), if entra { m.ram_gb as i64 } else { -(m.ram_gb as i64) })
+            })
             .cloned()
             .ok_or_else(|| anyhow!(match tipo {
                 "testo" => "Non c'è ancora un modello installato: aprilo da Modelli e installane uno.",
@@ -246,6 +250,10 @@ impl Cervello {
         let liberi = spazio_libero(&self.op.dir);
         ensure!(m.byte() + 2_000_000_000 < liberi, "spazio insufficiente: servono {:.1} GB, liberi {:.1} GB", m.byte() as f64 / 1e9 + 2.0, liberi as f64 / 1e9);
         self.scarica_in_fondo(m.id.clone(), move |me, st| Box::pin(async move {
+            // Uno alla volta: più modelli insieme installerebbero due volte lo stesso motore.
+            static TURNO: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+            let _turno = TURNO.lock().await;
+            ensure!(!st.annulla.load(Ordering::Relaxed), "annullato");
             let motore = match m.tipo.as_str() { "testo" => "llama", "3d" => "trellis", _ => "sd" };
             if me.motori.eseguibile(motore).is_none() {
                 let c = me.cat.read().unwrap().motori.get(motore).cloned().ok_or_else(|| anyhow!("motore non disponibile"))?;
@@ -292,7 +300,7 @@ impl Cervello {
     // ---------- porta d'ingresso ----------
     pub async fn esegui(self: &Arc<Self>, chi: &Chi, r: Value) -> Result<Esito> {
         let op = s(&r, "op").to_string();
-        const SOLO_ADMIN: &[&str] = &["modello_installa", "modello_annulla", "modello_rimuovi", "modello_abilita", "modello_aggiungi", "modello_cerca", "compito_imposta", "catalogo_aggiorna",
+        const SOLO_ADMIN: &[&str] = &["modelli_consigliati", "modello_installa", "modello_annulla", "modello_rimuovi", "modello_abilita", "modello_aggiungi", "modello_cerca", "compito_imposta", "catalogo_aggiorna",
             "motori", "motore_aggiorna", "motore_indietro", "utenti", "invito_crea", "utente_modifica", "utente_elimina", "dispositivo_revoca", "registro",
             "impostazioni", "impostazioni_salva", "copia", "github_pubblica", "github_stato", "netlify_pubblica", "segreto_salva", "programmi", "programma_percorso", "programma_installa", "officina_attiva", "officina_esegui"];
         const SOLO_CAPO: &[&str] = &["segreto_salva", "impostazioni_salva", "programma_percorso", "programma_installa", "officina_attiva", "officina_esegui"];
@@ -459,7 +467,7 @@ impl Cervello {
             "programmi" => {
                 let me = self.clone();
                 let v = tokio::task::spawn_blocking(move || programmi::stato(|id| me.db.impostazione(&format!("programma.{id}")))).await?;
-                Ok(Esito::Uno(json!({"attiva": self.officina(), "programmi": v, "cartella": self.op.dir.join("officina").display().to_string(), "scarico": self.scarichi.lock().unwrap().iter().find(|(k, _)| k.starts_with("programma:")).map(|(k, s)| json!({"id": &k[10..], "errore": *s.errore.lock().unwrap()}))})))
+                Ok(Esito::Uno(json!({"attiva": self.officina(), "automatica": self.db.impostazione("officina").as_deref() == Some("2"), "programmi": v, "cartella": self.op.dir.join("officina").display().to_string(), "scarico": self.scarichi.lock().unwrap().iter().find(|(k, _)| k.starts_with("programma:")).map(|(k, s)| json!({"id": &k[10..], "errore": *s.errore.lock().unwrap()}))})))
             }
             "programma_percorso" => {
                 let (id, p) = (obbligo(&r, "id", 40)?, s(&r, "percorso"));
@@ -484,8 +492,8 @@ impl Cervello {
             }
             "officina_attiva" => {
                 ensure!(!self.op.telefono, "disponibile solo sul PC");
-                self.db.imposta("officina", if r["attiva"] == true { "1" } else { "" })?;
-                self.annota(chi, if r["attiva"] == true { "officina attivata" } else { "officina disattivata" });
+                self.db.imposta("officina", if r["attiva"] != true { "" } else if r["automatica"] == true { "2" } else { "1" })?;
+                self.annota(chi, if r["attiva"] == true { "programmi del PC attivati" } else { "programmi del PC disattivati" });
                 ok()
             }
             "officina_esegui" => self.officina_esegui(chi, &r),
@@ -494,7 +502,7 @@ impl Cervello {
                 let p = self.progetto(chi, id, false)?;
                 let ultimo = std::fs::read(self.op.dir.join("officina").join(s(&p, "id")).join(".ultimo-nostra.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(|_| p["utente"] == chi.id.as_str());
                 let attivo = self.vivi.lock().unwrap().get(id).is_some_and(|v| v.utente == chi.id);
-                Ok(Esito::Uno(json!({"attiva": self.officina() && chi.capo(), "in_corso": attivo, "ultimo": ultimo, "azioni": programmi::azioni(s(&p, "tipo")).iter().map(|a| json!({"id": a.0, "nome": a.1})).collect::<Vec<_>>()})))
+                Ok(Esito::Uno(json!({"attiva": self.officina() && chi.capo(), "automatica": self.officina() && chi.capo() && self.db.impostazione("officina").as_deref() == Some("2"), "in_corso": attivo, "ultimo": ultimo, "azioni": programmi::azioni(s(&p, "tipo")).iter().map(|a| json!({"id": a.0, "nome": a.1})).collect::<Vec<_>>()})))
             }
             "officina_segui" => {
                 self.progetto(chi, s(&r, "progetto"), true)?;
@@ -559,6 +567,11 @@ impl Cervello {
                 }).collect();
                 let comp: serde_json::Map<String, Value> = COMPITI.iter().map(|c| (c.to_string(), json!({"scelto": self.db.impostazione(&format!("compito.{c}")), "usato": self.scegli(c, "", chi).ok().map(|m| m.id)}))).collect();
                 Ok(Esito::Uno(json!({"modelli": v, "compiti": comp, "spazio_libero": spazio_libero(&self.op.dir), "ram_gb": ram})))
+            }
+            "modelli_consigliati" => {
+                let (ram, video) = (ram_totale(), tokio::task::spawn_blocking(video_gb).await?);
+                let v = if self.op.telefono { self.catalogo().modelli.into_iter().filter(|m| m.ram_gb <= ram + 1).max_by_key(|m| m.ram_gb).into_iter().collect() } else { automatico::consigliati(&self.catalogo(), ram, video, spazio_libero(&self.op.dir)) };
+                Ok(Esito::Uno(json!({"ram_gb": ram, "video_gb": video, "modelli": v.iter().map(|m| json!({"id": m.id, "nome": m.nome, "tipo": m.tipo, "byte": m.byte(), "installato": self.motori.installato(m)})).collect::<Vec<_>>()})))
             }
             "modello_installa" => {
                 let m = self.modello(s(&r, "id"))?;
@@ -793,10 +806,10 @@ impl Cervello {
         Ok(n)
     }
     fn officina(&self) -> bool {
-        !self.op.telefono && self.db.impostazione("officina").is_some_and(|x| x == "1")
+        !self.op.telefono && self.db.impostazione("officina").is_some_and(|x| x == "1" || x == "2")
     }
     fn officina_esegui(self: &Arc<Self>, chi: &Chi, r: &Value) -> Result<Esito> {
-        ensure!(self.officina(), "l'officina è spenta: attivala da Impostazioni → Programmi");
+        ensure!(self.officina(), "l'uso dei programmi del PC è spento: attivalo da Impostazioni → Programmi del PC");
         let p = self.progetto(chi, s(r, "progetto"), true)?;
         let (id, tipo, azione) = (s(&p, "id").to_string(), s(&p, "tipo").to_string(), obbligo(r, "azione", 30)?.to_string());
         let file: Vec<(String, String)> = self.db.righe("SELECT percorso, testo FROM sorgenti WHERE progetto=?", &[&id])?.iter().map(|x| (s(x, "percorso").into(), x["testo"].as_str().unwrap_or("").into())).collect();
@@ -902,7 +915,7 @@ impl Cervello {
             let n = self.db.riga("SELECT count(*) AS n FROM messaggi m JOIN conversazioni c ON c.id=m.conv WHERE c.utente=? AND m.ruolo='user' AND m.creato>?", &[&chi.id, &(adesso() - 86400)])?.unwrap()["n"].as_i64().unwrap_or(0);
             ensure!(n < l, "hai raggiunto il limite di {l} richieste al giorno");
         }
-        let (conv, prog) = if s(r, "chat").is_empty() {
+        let (conv, mut prog) = if s(r, "chat").is_empty() {
             let p = Some(s(r, "progetto")).filter(|p| !p.is_empty()).map(|p| self.progetto(chi, p, false)).transpose()?;
             (None, p)
         } else {
@@ -913,6 +926,16 @@ impl Cervello {
         let rif: Vec<String> = r["file"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).take(4).collect();
         for f in &rif { self.file_di(chi, f)?; }
         let mut compito = s(r, "compito").to_string();
+        let mut automatico = None;
+        if compito == "auto" && prog.is_none() && rif.is_empty() && !self.op.telefono {
+            match automatico::progetto(&testo) {
+                // Una mesh da un testo: immagine e poi 3D se i modelli ci sono, altrimenti uno script per Blender.
+                Some("3d") if self.scegli("3d", "", chi).is_ok() && self.scegli("immagine", "", chi).is_ok() => compito = "3d".into(),
+                Some(t) => prog = Some(self.progetto_automatico(chi, if t == "3d" { "blender" } else { t }, &testo)?),
+                None => {}
+            }
+            automatico = prog.clone();
+        }
         if compito.is_empty() || compito == "auto" {
             compito = match prog.as_ref().map(|p| s(p, "tipo")) {
                 Some("web") => "giochi", Some("cad" | "freecad") => "cad", Some("scienza" | "ottica") => "scienza", Some("godot" | "unity" | "unreal") => "giochi", Some(t) if t != "chat" => "codice",
@@ -921,7 +944,7 @@ impl Cervello {
         }
         ensure!(COMPITI.contains(&compito.as_str()), "compito sconosciuto");
         if compito == "immagine" && !rif.is_empty() { compito = "modifica".into(); }
-        ensure!(!["modifica", "3d"].contains(&compito.as_str()) || !rif.is_empty(), "allega un'immagine di partenza");
+        ensure!(compito != "modifica" || !rif.is_empty(), "allega un'immagine di partenza");
         let voluto = if s(r, "modello").is_empty() { prog.as_ref().map(|p| s(p, "modello")).unwrap_or("") } else { s(r, "modello") };
         let m = self.scegli(&compito, voluto, chi)?;
 
@@ -937,6 +960,8 @@ impl Cervello {
         let salva = || -> Result<i64> {
             if conv.is_none() {
                 self.db.fai("INSERT INTO conversazioni VALUES(?,?,?,?,?,?)", &[&id, &chi.id, &prog.as_ref().map(|p| s(p, "id")), &titolo, &adesso(), &adesso()])?;
+            } else if let Some(p) = &automatico {
+                self.db.fai("UPDATE conversazioni SET progetto=? WHERE id=?", &[&s(p, "id"), &id])?;
             }
             self.db.fai("INSERT INTO messaggi(conv,ruolo,testo,file,creato) VALUES(?,'user',?,?,?)", &[&id, &testo, &(!rif.is_empty()).then(|| json!(rif).to_string()), &adesso()])?;
             self.db.fai("UPDATE conversazioni SET aggiornato=? WHERE id=?", &[&adesso(), &id])?;
@@ -949,6 +974,7 @@ impl Cervello {
         let rx = self.segui(&id).unwrap();
         let (tx2, rx2) = mpsc::channel(64);
         let _ = tx2.send(json!({"chat": id, "titolo": titolo, "modello": m.nome, "compito": compito})).await;
+        if let Some(p) = &automatico { let _ = tx2.send(json!({"progetto": {"id": p["id"], "nome": p["nome"], "tipo": p["tipo"]}})).await; }
         tokio::spawn(async move {
             let mut rx = rx;
             while let Some(v) = rx.recv().await { if tx2.send(v).await.is_err() { break } }
@@ -970,6 +996,16 @@ impl Cervello {
         Ok(Esito::Flusso(rx2))
     }
 
+    /// Crea da solo il progetto adatto alla richiesta. Se serve un programma del PC non utilizzabile, ripiega su ciò che funziona ovunque.
+    fn progetto_automatico(&self, chi: &Chi, tipo: &str, testo: &str) -> Result<Value> {
+        let tipo = if tipo == "ottica" && !(self.officina() && chi.capo()) { "scienza" } else { tipo };
+        let (id, nome) = (casuale(8), automatico::nome_progetto(testo));
+        self.db.fai("INSERT INTO progetti(id,utente,nome,tipo,creato) VALUES(?,?,?,?,?)", &[&id, &chi.id, &nome, &tipo, &adesso()])?;
+        if tipo == "android" { codice::salva(&self.db, &id, &codice::scheletro_android(&nome, &id))?; }
+        else if programmi::TIPI.contains(&tipo) { codice::salva(&self.db, &id, &programmi::scheletro(tipo, &nome, &id))?; }
+        self.progetto(chi, &id, true)
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn lavora(self: &Arc<Self>, chi: &Chi, r: &Value, conv: &str, testo: &str, compito: &str, m: &Modello, prog: Option<&Value>, rif: &[String], v: &Arc<Vivo>) -> Result<()> {
         let prio = if chi.capo() { 10 } else if chi.admin() { 5 } else { 0 } - if m.tipo == "testo" { 0 } else { 2 };
@@ -986,7 +1022,12 @@ impl Cervello {
             }
         };
         if m.tipo != "testo" {
-            return self.crea(chi, r, conv, testo, compito, m, rif, v).await;
+            if m.tipo == "3d" && rif.is_empty() {
+                let im = self.scegli("immagine", "", chi)?;
+                let i = self.crea(chi, r, conv, &format!("{testo}. Single object, full view, centered, plain white background, soft light"), "immagine", &im, &[], v).await?;
+                return self.crea(chi, r, conv, testo, compito, m, &[i], v).await.map(|_| ());
+            }
+            return self.crea(chi, r, conv, testo, compito, m, rif, v).await.map(|_| ());
         }
         v.di(json!({"stato": if self.motori.modello_acceso() == m.id { "preparo la risposta" } else { "accendo il modello" }}));
         let (base, chiave) = tokio::select! {
@@ -994,8 +1035,22 @@ impl Cervello {
             _ = v.ferma.notified() => { self.motori.spegni().await; bail!("interrotto") }
         };
 
+        // Le regole non bastano a capire cosa costruire: lo dice il modello, con risposta obbligata tra poche parole.
+        let nuovo;
+        let mut prog = prog;
+        if prog.is_none() && s(r, "compito") == "auto" && rif.is_empty() && !self.op.telefono && automatico::incerto(testo) {
+            let g = format!("root ::= {}", automatico::SCELTE.iter().map(|x| format!("\"{x}\"")).collect::<Vec<_>>().join(" | "));
+            let t = self.breve(&base, &chiave, automatico::CHIEDI_TIPO, testo, Some(&g)).await.unwrap_or_default();
+            if t != "chat" && automatico::SCELTE.contains(&t.as_str()) {
+                nuovo = self.progetto_automatico(chi, &t, testo)?;
+                self.db.fai("UPDATE conversazioni SET progetto=? WHERE id=?", &[&s(&nuovo, "id"), &conv])?;
+                v.di(json!({"progetto": {"id": nuovo["id"], "nome": nuovo["nome"], "tipo": nuovo["tipo"]}}));
+                prog = Some(&nuovo);
+            }
+        }
+
         // Istruzioni, documenti, ricerca.
-        let mut sis = String::from("Sei Nostra, un assistente AI privato che gira sui dispositivi dell'utente. Rispondi nella lingua dell'utente, con precisione e senza inventare: se non sai qualcosa, dillo. Per le formule usa LaTeX tra $ e $$.");
+        let mut sis = String::from("Sei Nostra, un assistente AI privato che gira sui dispositivi dell'utente. Rispondi nella lingua dell'utente, con precisione e senza inventare: se non sai qualcosa, dillo. Per medicina, diritto e denaro indica i limiti della risposta e quando serve un professionista. Per le formule usa LaTeX tra $ e $$.");
         sis += &format!(" Oggi è il {}.", data(adesso()));
         let mut elenco: Vec<Value> = vec![];
         let mut solo = false;
@@ -1016,15 +1071,27 @@ impl Cervello {
         } else if compito == "scienza" {
             sis += " Spiega le ipotesi, le equazioni e le unità di misura (SI). Non fare a mente calcoli lunghi: proponi un progetto di tipo Scienza, che esegue davvero il calcolo.";
         }
-        let rete = s(r, "cerca");
-        if ["web", "paper"].contains(&rete) && !solo {
-            v.di(json!({"stato": if rete == "paper" { "cerco tra gli articoli scientifici" } else { "cerco in rete" }}));
-            let q = self.breve(&base, &chiave, "Convert the user's request into 3 to 7 English search keywords. Reply with the keywords only, separated by spaces, no punctuation.", testo).await.unwrap_or_default();
+        for u in if solo || self.op.telefono { vec![] } else { automatico::indirizzi(testo) } {
+            v.di(json!({"stato": "leggo la pagina indicata"}));
+            match fonti::pagina(&u).await {
+                Ok(mut x) => { let t: String = s(&x, "testo").chars().take(m.contesto as usize / 2).collect(); x["testo"] = t.into(); elenco.push(x) }
+                Err(e) => v.di(json!({"avviso": format!("Non riesco a leggere {u}: {e}")})),
+            }
+        }
+        // In automatico si cerca solo quando serve; sul telefono mai, perché lì nulla deve uscire dal dispositivo.
+        let auto = s(r, "cerca") == "auto";
+        let rete = if !auto { s(r, "cerca") } else if self.op.telefono || !elenco.is_empty() || prog.is_some_and(|p| s(p, "tipo") != "chat") { "" } else { automatico::ricerca(testo) };
+        const RETI: [&str; 3] = ["web", "paper", "notizie"];
+        if RETI.contains(&rete) && !solo {
+            v.di(json!({"stato": match rete { "paper" => "cerco tra gli articoli scientifici", "notizie" => "cerco le notizie", _ => "cerco in rete" }}));
+            let q = self.breve(&base, &chiave, "Convert the user's request into 3 to 7 English search keywords. Reply with the keywords only, separated by spaces, no punctuation.", testo, None).await.unwrap_or_default();
             let q: String = q.lines().last().unwrap_or("").chars().filter(|c| c.is_alphanumeric() || " -".contains(*c)).take(150).collect();
             let q = if q.trim().is_empty() { testo.chars().take(150).collect() } else { q };
             let orig: String = testo.chars().take(200).collect();
-            let (f, mute) = fonti::in_rete(&self.http, rete, &orig, q.trim(), self.db.impostazione("searxng")).await;
+            let (mut f, mute) = fonti::in_rete(&self.http, rete, &orig, q.trim(), self.db.impostazione("searxng")).await;
             if f.is_empty() { v.di(json!({"avviso": format!("Nessun risultato in rete{}", if mute.is_empty() { String::new() } else { format!(" (non rispondono: {})", mute.join(", ")) })})); }
+            // Senza scheda grafica molte fonti rallenterebbero ogni domanda.
+            if auto { f.truncate(if video_gb() >= 6 { 8 } else { 4 }); }
             elenco.extend(f);
         }
         if !elenco.is_empty() {
@@ -1033,7 +1100,7 @@ impl Cervello {
             let f: Vec<Value> = elenco.iter().enumerate().map(|(i, x)| json!({"n": i + 1, "titolo": x["titolo"], "url": x["url"], "origine": x["origine"]})).collect();
             self.db.fai("UPDATE messaggi SET fonti=? WHERE conv=? AND stato='in_corso'", &[&json!(f).to_string(), &conv])?;
             v.di(json!({"fonti": f}));
-        } else if ["web", "paper"].contains(&rete) {
+        } else if RETI.contains(&rete) {
             sis += "\n\nLa ricerca non ha dato risultati: dillo all'utente e non citare articoli a memoria.";
         }
         if solo { sis += "\n\nRispondi SOLO con le informazioni presenti nelle fonti. Se la risposta non c'è, scrivi esattamente \"Non trovo questa informazione nei documenti.\" e niente altro."; }
@@ -1053,7 +1120,7 @@ impl Cervello {
         storia.reverse();
         while storia.get(1).is_some_and(|x| x["role"] == "assistant") { storia.remove(1); }
 
-        let ragiona = r["ragiona"] == true;
+        let ragiona = r["ragiona"] == true || (r["ragiona"] == "auto" && automatico::ragiona(testo) && video_gb() >= 6);
         v.di(json!({"stato": "leggo la richiesta"}));
         let corpo = json!({"messages": storia, "stream": true, "temperature": if ["chat", "immagine"].contains(&compito) { 0.7 } else { 0.2 }, "chat_template_kwargs": {"enable_thinking": ragiona}, "cache_prompt": true});
         let ris = tokio::select! {
@@ -1111,15 +1178,16 @@ impl Cervello {
     }
 
     /// Risposta breve e non mostrata (per esempio le parole chiave di una ricerca).
-    async fn breve(&self, base: &str, chiave: &str, sis: &str, testo: &str) -> Result<String> {
+    async fn breve(&self, base: &str, chiave: &str, sis: &str, testo: &str, grammatica: Option<&str>) -> Result<String> {
         let t: String = testo.chars().take(2000).collect();
-        let c = json!({"messages": [{"role": "system", "content": sis}, {"role": "user", "content": t}], "max_tokens": 60, "temperature": 0, "chat_template_kwargs": {"enable_thinking": false}});
+        let mut c = json!({"messages": [{"role": "system", "content": sis}, {"role": "user", "content": t}], "max_tokens": 60, "temperature": 0, "chat_template_kwargs": {"enable_thinking": false}});
+        if let Some(g) = grammatica { c["grammar"] = g.into(); }
         let v: Value = self.http.post(format!("{base}/v1/chat/completions")).bearer_auth(chiave).json(&c).timeout(Duration::from_secs(90)).send().await?.error_for_status()?.json().await?;
         Ok(v["choices"][0]["message"]["content"].as_str().unwrap_or("").trim().to_string())
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn crea(&self, chi: &Chi, r: &Value, conv: &str, testo: &str, compito: &str, m: &Modello, rif: &[String], v: &Arc<Vivo>) -> Result<()> {
+    async fn crea(&self, chi: &Chi, r: &Value, conv: &str, testo: &str, compito: &str, m: &Modello, rif: &[String], v: &Arc<Vivo>) -> Result<String> {
         // La memoria video va liberata dal modello di testo.
         self.motori.spegni().await;
         let dir = self.motori.dir_modello(&m.id);
@@ -1168,7 +1236,7 @@ impl Cervello {
         v.di(json!({"stato": format!("{cosa}: carico il modello")}));
         let v2 = v.clone();
         let fatto = self.motori.esegui(motore, a, v.ferma.clone(), move |n, t| { if t > 0 && t < 1000 { v2.di(json!({"stato": format!("{cosa}: {n}/{t}"), "passo": n, "passi": t})) } }).await;
-        let fine = (|| -> Result<()> {
+        let fine = (|| -> Result<String> {
             fatto?;
             // Alcune versioni aggiungono un numero al nome del file.
             let f = if usc.exists() { usc.clone() } else { std::fs::read_dir(&lav)?.flatten().map(|e| e.path()).find(|p| p.file_name().unwrap().to_string_lossy().starts_with("out")).ok_or_else(|| anyhow!("il motore non ha prodotto il file"))? };
@@ -1178,7 +1246,7 @@ impl Cervello {
             self.db.fai("UPDATE messaggi SET file=? WHERE conv=? AND stato='in_corso'", &[&json!([id]).to_string(), &conv])?;
             *v.testo.lock().unwrap() = match compito { "video" => "Ecco il video.", "3d" => "Ecco il modello 3D.", "modifica" => "Ecco l'immagine modificata.", _ => "Ecco l'immagine." }.into();
             v.di(json!({"file": id, "mime": mime, "testo": *v.testo.lock().unwrap()}));
-            Ok(())
+            Ok(id)
         })();
         let _ = std::fs::remove_dir_all(&lav);
         fine
@@ -1241,6 +1309,11 @@ fn risorse() -> Value {
     s.refresh_cpu_usage();
     let temp = sysinfo::Components::new_with_refreshed_list().iter().filter_map(|c| c.temperature()).fold(0f32, f32::max);
     json!({"ram_usata": s.used_memory(), "ram_totale": s.total_memory(), "cpu": s.global_cpu_usage().round(), "temperatura": (temp > 0.0).then_some(temp.round()), "gpu": gpu()})
+}
+/// Memoria della scheda grafica in GB; 0 se non c'è o non è NVIDIA.
+fn video_gb() -> u64 {
+    static V: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *V.get_or_init(|| if cfg!(target_os = "android") { 0 } else { (gpu()["totale_mb"].as_u64().unwrap_or(0) + 512) / 1024 })
 }
 fn gpu() -> Value {
     let mut c = std::process::Command::new("nvidia-smi");

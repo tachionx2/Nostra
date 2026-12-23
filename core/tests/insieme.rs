@@ -139,6 +139,21 @@ async fn progetti_documenti_codice() {
     assert!(uno(c, &chi, json!({"op": "sorgenti_zip", "progetto": w})).await["dati"].as_str().unwrap().len() > 50);
     let a = uno(c, &chi, json!({"op": "progetto_salva", "nome": "App", "tipo": "android"})).await["id"].clone();
     assert_eq!(uno(c, &chi, json!({"op": "sorgenti", "progetto": a})).await["file"].as_array().unwrap().len(), 9);
+    // tutto automatico: basta chiedere, il progetto giusto nasce da solo
+    let v = tutto(c.esegui(&chi, json!({"op": "chat_invia", "testo": "Ciao, come stai?", "compito": "auto", "cerca": "auto"})).await.unwrap()).await;
+    assert!(v.iter().all(|x| x["progetto"].is_null()));
+    let conv = v[0]["chat"].clone();
+    let v = tutto(c.esegui(&chi, json!({"op": "chat_invia", "chat": conv, "testo": "Crea un gioco come app web", "compito": "auto", "cerca": "auto"})).await.unwrap()).await;
+    let g = v.iter().find(|x| x["progetto"].is_object()).expect("progetto automatico")["progetto"].clone();
+    assert_eq!((g["tipo"].as_str(), g["nome"].as_str()), (Some("web"), Some("Gioco come app web")));
+    assert!(v.iter().any(|x| x["salvati"][0] == "index.html") && v[0]["compito"] == "giochi");
+    let e = uno(c, &chi, json!({"op": "chat_elenco"})).await;
+    assert!(e["chat"].as_array().unwrap().iter().any(|x| x["id"] == conv && x["progetto"] == g["id"]));
+    let v = tutto(c.esegui(&chi, json!({"op": "chat_invia", "testo": "Scrivi un programma in C++ che saluta", "compito": "auto"})).await.unwrap()).await;
+    let g = v.iter().find(|x| x["progetto"].is_object()).unwrap()["progetto"].clone();
+    assert_eq!(g["tipo"], "cpp");
+    assert!(uno(c, &chi, json!({"op": "sorgenti", "progetto": g["id"]})).await["file"].as_array().unwrap().iter().any(|x| x["percorso"] == "CMakeLists.txt"));
+    uno(c, &chi, json!({"op": "modelli_consigliati"})).await;
     // immagini: messaggio chiaro se manca il modello
     let e = c.esegui(&chi, json!({"op": "chat_invia", "testo": "crea un'immagine di un gatto"})).await.err().unwrap().to_string();
     assert!(e.contains("installa un modello di immagini"), "{e}");

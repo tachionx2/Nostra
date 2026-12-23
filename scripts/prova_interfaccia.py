@@ -7,7 +7,7 @@ for m in cat["modelli"]:
         os.makedirs(f"{D}/modelli/{m['id']}")
         for f in m["file"]: open(f"{D}/modelli/{m['id']}/{f['nome']}","wb").truncate(f["byte"])
 env={**os.environ,"NOSTRA_DIR":D,"NOSTRA_SENZA_BROWSER":"1","NOSTRA_MOTORE":os.getcwd()+"/core/tests/finto-llama.py"}
-p=subprocess.Popen([os.path.abspath(sys.argv[1])],env=env,stdout=subprocess.PIPE,text=True)
+p=subprocess.Popen([os.path.abspath(sys.argv[1])],env=env,stdout=subprocess.PIPE,text=True); import atexit; atexit.register(p.kill)
 url=p.stdout.readline().split("attiva: ")[1].strip(); err=[]
 male=[]
 def ok(c,n):
@@ -22,8 +22,13 @@ with sync_playwright() as pw:
     g.fill("#comp textarea","Prova **grassetto** e $E=mc^2$\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```python\nprint(1)\n```\n<img src=x onerror=alert(1)>"); g.click("#inv"); g.wait_for_selector("[data-copia-m]",timeout=20000)
     h=g.inner_html(".mess[data-t] .md"); ok("katex" in h and "<table>" in h and "cod" in h and "<img" not in h,"formule, tabelle, codice e sicurezza HTML"); g.screenshot(path="foto/s2.png")
     # progetto web + prova
-    g.click("#menu"); g.click("[data-v=progetti]"); g.click("#np"); g.fill("#pn","Gioco"); g.select_option("#pt","web"); g.click("dialog .p"); g.wait_for_selector("#nc"); g.click("#nc"); g.fill("#comp textarea","crea una app web"); g.click("#inv"); g.wait_for_selector("[data-prova]",timeout=20000); g.click("[data-prova]"); g.click("#pro")
-    f=g.frame_locator("dialog iframe"); f.locator("h1").wait_for(timeout=10000); ok(f.locator("h1").inner_text()=="Ciao","app web provata nel riquadro isolato"); g.click("dialog .fine button >> nth=0")
+    g.click("#menu"); g.click("[data-v=progetti]"); g.click("#np"); g.fill("#pn","Gioco"); g.select_option("#pt","web"); g.click("dialog .p"); g.wait_for_selector("#nc"); g.click("#nc"); g.fill("#comp textarea","crea una app web"); g.click("#inv"); 
+    f=g.frame_locator("dialog iframe"); f.locator("h1").wait_for(timeout=10000); ok(f.locator("h1").inner_text()=="Ciao","app web provata da sola nel riquadro isolato"); g.click("dialog .fine button >> nth=0")
+    # senza scegliere nulla: progetto, prova e correzione automatici
+    g.click("#menu"); g.click("[data-v=nuova]"); g.fill("#comp textarea","Crea un gioco rotto"); g.click("#inv")
+    try: f.get_by_text("Riparato").wait_for(timeout=25000); ok(True,"progetto creato, errore trovato e corretto da sola")
+    except Exception as e: ok(False,"correzione automatica "+str(e)[:200])
+    g.screenshot(path="foto/automatico.png"); g.click("dialog .fine button >> nth=0")
     def api(op,**k): return g.evaluate("([o,k])=>fetch('/api',{method:'POST',headers:{'x-nostra':sessionStorage.g},body:JSON.stringify({op:o,...k})}).then(r=>r.text()).then(t=>JSON.parse(t.split('\\n')[0]))",[op,k])
     # isolamento: il laboratorio non raggiunge Nostra
     w=api("progetto_salva",nome="Iso",tipo="web")["id"]; api("sorgente_salva",progetto=w,percorso="index.html",testo="<p id=o>-</p><script src='a.js'></script>"); api("sorgente_salva",progetto=w,percorso="a.js",testo="let r=[];try{parent.document;r.push('VEDE')}catch{r.push('chiuso')}fetch('http://127.0.0.1:47801/api',{method:'POST',body:'{}'}).then(()=>r.push('RETE'),()=>r.push('senza rete')).then(()=>{localStorage.setItem('a',1);o.textContent=r.join()+localStorage.getItem('a')})")
@@ -56,4 +61,4 @@ function main(replicad, params) { const { drawRoundedRectangle, makeCylinder } =
     r=g.request.post(url.split("#")[0]+"api",data="{}"); ok(r.status==403,"senza gettone: rifiutato")
     b.close()
 p.terminate(); print("errori console:",[e for e in err if "127.0.0.1:47801/api" not in e][:8])
-if male or [e for e in err if e.startswith("JS")]: sys.exit("problemi: "+str(male))
+if male or [e for e in err if e.startswith("JS") and "nonEsiste" not in e]: sys.exit("problemi: "+str(male))

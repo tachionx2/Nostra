@@ -1,0 +1,153 @@
+//! Pilota automatico: dalla richiesta scritta a mano ricava tipo di progetto, fonti e modelli, senza che l'utente scelga nulla.
+use crate::motori::{Catalogo, Modello};
+use regex::Regex;
+use std::sync::LazyLock;
+
+fn r(p: &str) -> Regex { Regex::new(p).unwrap() }
+macro_rules! re { ($n:ident, $p:expr) => { static $n: LazyLock<Regex> = LazyLock::new(|| r($p)); }; }
+
+re!(VERBO, r"(?i)\b(crea\w*|fai|fammi|facciamo|scriv\w*|svilupp\w*|programma(mi)?|costrui\w*|realizz\w*|progett\w*|model[le]\w*|genera\w*|prepara\w*|disegn\w*|simul\w*|calcol\w*|tracci\w*|vorrei|voglio|mi serve|ho bisogno|create|make|build|write|design|develop)\b");
+re!(DOMANDA, r"^\s*(come (si|posso|funziona)|cos'?è|che cos|perch|spiega\w*|qual\w*|quando|chi|dove|quant\w*|differenz\w*|cosa (è|sono|significa)|what|why|how|who|when|traduc\w*|riassum\w*|corregg\w*|riscriv\w*)\b");
+re!(MEDIA, r"\b(immagin[ei]|foto(grafi[ae])?|illustrazion[ei]|poster|ritratt[oi]|sfond[oi]|wallpaper|logo|icona|video|filmat[oi]|clip|picture|image|disegno)\b");
+re!(TESTI, r"\b(email|e-mail|mail|lettera|libro|romanzo|racconto|poesia|articolo|tesi|trattato|saggio|riassunto|traduzione|capitolo|discorso|post|curriculum|relazione|frase|frasi|testo|messaggio)\b");
+
+/// Strumento nominato in modo esplicito: vince su tutto.
+static ESPLICITI: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| [
+    (r"\bfreecad\b", "freecad"), (r"\bblender\b", "blender"), (r"\bunreal\b|\bue5\b", "unreal"), (r"\bunity\b", "unity"), (r"\bgodot\b|\bgdscript\b", "godot"),
+    (r"\belectron\b", "electron"), (r"\bestension\w*\b.{0,30}\b(chrome|firefox|edge|browser|chromium)\b|\b(chrome|firefox|browser) extension\b", "estensione"),
+    (r"\bc\+\+|\bcpp\b", "cpp"), (r"\bc#|\bwinforms\b|(^|\s)\.net\b", "csharp"), (r"\bpowershell\b|\bbash\b|\bshell\b", "script"), (r"\boslo\b|\bzemax\b|\bray ?trac\w*|\boptiland\b", "ottica"),
+    (r"\bapk\b|\bandroid\b|\bkotlin\b", "android"), (r"\bphp\b|\brust\b|\bsql\b|\bjava\b|\bgolang\b|\bmatlab\b|\bfortran\b|\barduino\b", "codice"),
+].into_iter().map(|(p, t)| (r(p), t)).collect());
+
+/// Oggetto richiesto: vale quello nominato per primo.
+static OGGETTI: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| [
+    (r"\b(video)?gioc(o|hi|hino)\b|\bgame\b|\bsito\b|\bpagina web\b|\bweb ?app\b|\bapp(licazione)? web\b|\blanding\b|\bhtml\b|\bjavascript\b|\bcalcolatrice\b|\bwebsite\b", "web"),
+    (r"\bapp(licazione)?\b.{0,25}\b(telefon\w*|cellulare|smartphone|mobile)\b", "android"),
+    (r"\bobiettiv[oi] (ottic\w*|fotografic\w*)\b|\bdoppiett\w*|\btripletto\b|\bsistema ottico\b|\b(lente|lenti)\b.{0,40}\b(progett\w*|ottimizz\w*|aberrazion\w*|spot|focale|asferic\w*)\b|\bprogett\w*\b.{0,20}\b(lente|lenti)\b", "ottica"),
+    (r"\bstaff[ae]\b|\bflang[ei]a?\b|\bingranagg\w*|\bpezz[oi] mecc\w*|\bpezzo\b|\bsupporto\b|\bstep\b|\bstl\b|\bcad\b|\bstampa(re)?( in)? 3d\b|\bbracket\b|\bscatola\b.{0,30}\bmm\b", "cad"),
+    (r"\bmesh\b|\bmodell[oi] 3d\b|\basset\b|\bglb\b|\bobj\b|\bpersonaggio 3d\b|\b3d model\b|\btridimensional\w*", "3d"),
+    (r"\bprogramma (per )?windows\b|\bprogramma\b.{0,30}\b(finestr\w*|desktop|pc)\b|\binterfaccia grafica\b|\bgui\b|\btkinter\b|\bpyside\b|\bpyqt\b|\bexe\b|\beseguibile\b", "python"),
+    (r"\bpython\b|\bscript\b|\bfunzione che\b|\balgoritmo\b|\bprogramma\b|\bsoftware\b", "codice"),
+    (r"\b(metalen\w*|metasuperfic\w*|metasurface\w*|plasmon\w*|plasm[ai]\b|reticol\w*|diffratt\w*|diffrazion\w*|fresnel|guida d'onda|mie\b|multistrat\w*|orbita\w*|equazion\w* differenzial\w*|circuit\w*|filtro (rc|lc|rlc)|cinetic\w*|reazion\w*|trave\b|integrale|spettro|grafico|traiettori\w*|campo (elettric|magnetic)\w*|decadiment\w*|fusione nuclear\w*)", "scienza"),
+    (r"\bapp\b|\bapplicazione\b|\bapplicativo\b", "web"),
+].into_iter().map(|(p, t)| (r(p), t)).collect());
+
+/// Tipo di progetto da creare da soli, se la richiesta è di costruire qualcosa. "3d" vuol dire mesh da testo.
+pub fn progetto(testo: &str) -> Option<&'static str> {
+    let t: String = testo.to_lowercase().chars().take(500).collect();
+    if DOMANDA.is_match(&t) { return None }
+    let v = VERBO.find(&t)?;
+    let media = MEDIA.find_at(&t, v.start()).map(|m| m.start()).unwrap_or(usize::MAX);
+    let scritto = TESTI.find_at(&t, v.end()).map(|m| m.start()).unwrap_or(usize::MAX);
+    let primo = OGGETTI.iter().filter_map(|(p, k)| p.find_at(&t, v.start()).map(|m| (m.start(), *k))).min_by_key(|x| x.0);
+    let esplicito = ESPLICITI.iter().filter_map(|(p, k)| p.find(&t).map(|m| (m.start(), *k))).next();
+    let inizio = primo.map(|x| x.0).into_iter().chain(esplicito.map(|x| x.0)).min()?;
+    // "Crea un'immagine di un gioco" è un'immagine; "scrivi una email sull'app" è un testo.
+    if media.min(scritto) < inizio { return None }
+    esplicito.or(primo).map(|x| x.1)
+}
+/// Vero se sembra una richiesta di costruire qualcosa ma le regole non sanno cosa: decide il modello.
+pub fn incerto(testo: &str) -> bool {
+    let t: String = testo.to_lowercase().chars().take(500).collect();
+    static COSTRUIRE: LazyLock<Regex> = LazyLock::new(|| r(r"\b(crea(mi)?|svilupp\w*|costrui\w*|realizz\w*|progett\w*|simul\w*|automatizz\w*|build|develop)\b"));
+    t.split_whitespace().count() > 3 && !DOMANDA.is_match(&t) && COSTRUIRE.is_match(&t) && !MEDIA.is_match(&t) && !TESTI.is_match(&t)
+}
+pub const SCELTE: &[&str] = &["chat", "web", "codice", "scienza", "cad", "android", "python"];
+pub const CHIEDI_TIPO: &str = "Classify the request. chat = text, ideas, explanation. web = website, browser app or game. codice = script or source code. scienza = scientific or engineering calculation or simulation. cad = mechanical part. android = phone app. python = desktop program with windows. Reply with one word only.";
+
+re!(ARTICOLI, r"\b(paper|articol[oi] scientific\w*|pubblicazion\w*|letteratura scientific\w*|arxiv|pubmed|stato dell'arte|studi (recenti|clinici|scientifici)|studio clinico|meta-?analisi|evidenz\w* scientific\w*|peer.?review\w*|doi)\b");
+re!(ATTUALE, r"\b(notizi\w*|news|ultim'ora|ultime (novità|notizie)|aggiornament\w* (su|sul|sulla|sulle|dal)|oggi|ieri|stamattina|questa settimana|questo mese|attualmente|in questo momento|quotazion\w*|in borsa|mercat[oi]|geopolitic\w*|elezion\w*|guerra in|guerra tra|202[6-9]|crisi|inflazione|tassi)\b");
+re!(ENCICLOPEDIA, r"^\s*(chi (è|era|sono|erano|ha)|cos'?è|che cos'?è|cosa (è|sono)|quando (è|fu|nacque|morì|ha)|dove (si trova|è)|qual (è|era)|quali sono|quant[oiae]|storia d|in che anno|who|when|where|what is)\b");
+re!(PERSONALE, r"\b(io|mio|mia|miei|mie|mi chiamo|ti chiami|sei tu|tu sei|puoi)\b");
+
+/// Dove cercare da soli: "paper", "notizie", "web" oppure "" (non serve).
+pub fn ricerca(testo: &str) -> &'static str {
+    let t = testo.to_lowercase();
+    re!(ELABORA, r"^\s*(traduc|riassum|corregg|riscriv|translate|scriv|crea|fammi)");
+    if ELABORA.is_match(&t) && !ARTICOLI.is_match(&t) { return "" }
+    if ARTICOLI.is_match(&t) { return "paper" }
+    // Un testo lungo è materiale da elaborare: non va mandato ai motori di ricerca.
+    if t.chars().count() > 300 || t.lines().count() > 4 { return "" }
+    if (DOMANDA.is_match(&t) || t.contains('?') || t.contains("notizi") || t.contains("news") || t.contains("aggiorna")) && ATTUALE.is_match(&t) && !PERSONALE.is_match(&t) { return "notizie" }
+    if ENCICLOPEDIA.is_match(&t) && !PERSONALE.is_match(&t) { return "web" }
+    ""
+}
+/// Problemi in cui pensare più a lungo cambia davvero il risultato.
+pub fn ragiona(testo: &str) -> bool {
+    re!(DIFFICILE, r"\b(dimostra\w*|ottimizza\w*|passo (dopo|per) passo|risolvi|analizza a fondo|ragiona\w*|confronta\w* .* e |teorema|deriva l'equazione|prove that)\b");
+    DIFFICILE.is_match(&testo.to_lowercase())
+}
+pub fn indirizzi(testo: &str) -> Vec<String> {
+    re!(LINK, r#"https?://[^\s<>"')\]]+"#);
+    LINK.find_iter(testo).take(2).map(|m| m.as_str().trim_end_matches(['.', ',', ';']).to_string()).collect()
+}
+pub fn nome_progetto(testo: &str) -> String {
+    let t = VERBO.replace(testo.lines().next().unwrap_or(""), "").trim_start_matches(|c: char| !c.is_alphanumeric()).to_string();
+    static ARTICOLO: LazyLock<Regex> = LazyLock::new(|| r(r"(?i)^(mi |per me )?(un[oa]?['’]? ?|il |lo |la |a |an |the )"));
+    let t = ARTICOLO.replace(&t, "").to_string();
+    let mut n = String::new();
+    for p in t.split_whitespace() {
+        if n.chars().count() + p.chars().count() > 42 { break }
+        if !n.is_empty() { n.push(' ') }
+        n += p;
+    }
+    let mut c = n.trim_matches(|c: char| !c.is_alphanumeric()).chars();
+    match c.next() { Some(a) => a.to_uppercase().chain(c).collect(), None => "Nuovo progetto".into() }
+}
+
+/// I modelli migliori per questo PC: RAM e memoria video in GB, spazio libero in byte.
+pub fn consigliati(cat: &Catalogo, ram: u64, video: u64, liberi: u64) -> Vec<Modello> {
+    let mut v: Vec<Modello> = vec![];
+    // Senza scheda grafica un modello grande risponde troppo lentamente.
+    let tetto = if video >= 12 { ram + 1 } else if video >= 6 { (ram + 1).min(17) } else { (ram + 1).min(12) };
+    let migliore = |tipo: &str, a: &str, max: u64| cat.modelli.iter().filter(|m| m.tipo == tipo && m.ram_gb <= max && m.adatto_a.iter().any(|x| x == a)).max_by_key(|m| (m.adatto_a.len(), m.ram_gb)).cloned();
+    if let Some(m) = migliore("testo", "chat", tetto) { v.push(m) }
+    if !v.iter().any(|m| m.adatto_a.iter().any(|a| a == "codice")) {
+        if let Some(m) = cat.modelli.iter().filter(|m| m.tipo == "testo" && m.ram_gb <= (ram + 1).min(17) && m.adatto_a.iter().any(|x| x == "codice")).max_by_key(|m| m.ram_gb).cloned() { v.push(m) }
+    }
+    if video >= 6 { if let Some(m) = migliore("immagine", "modifica", ram + 1) { v.push(m) } }
+    if video >= 8 { if let Some(m) = migliore("video", "video", ram + 1) { v.push(m) } }
+    if video >= 12 { if let Some(m) = migliore("3d", "3d", ram + 1) { v.push(m) } }
+    let mut usati = 8_000_000_000;
+    v.retain(|m| { let b = m.byte(); if usati + b < liberi { usati += b; true } else { false } });
+    v
+}
+
+#[cfg(test)]
+mod prove {
+    use super::*;
+    #[test]
+    fn riconosce_il_progetto() {
+        for (t, a) in [
+            ("Crea un gioco di macchine", Some("web")), ("fammi un sito per il mio bar", Some("web")), ("Crea un'app Android per la spesa", Some("android")), ("sviluppa un'applicazione per telefono che conta i passi", Some("android")),
+            ("Crea un gioco in Godot", Some("godot")), ("voglio un gioco in Unity con le astronavi", Some("unity")), ("crea un livello in Unreal", Some("unreal")), ("Crea una staffa 60x40 con quattro fori", Some("cad")),
+            ("disegna un ingranaggio in formato STEP", Some("cad")), ("con FreeCAD crea una flangia", Some("freecad")), ("crea un vaso in Blender", Some("blender")), ("crea un modello 3D di un drago", Some("3d")), ("genera un asset spada per il mio videogioco", Some("3d")),
+            ("Scrivi un programma in C++ che ordina numeri", Some("cpp")), ("scrivi uno script PowerShell per rinominare file", Some("script")), ("crea un'estensione per Chrome che blocca siti", Some("estensione")), ("scrivi uno script python che legge un csv", Some("codice")),
+            ("crea un programma Windows con interfaccia grafica per le note", Some("python")), ("scrivi una pagina PHP per i contatti", Some("codice")), ("Progetta un doppietto acromatico f=100 mm", Some("ottica")), ("simula una metalente a 1550 nm", Some("scienza")),
+            ("calcola la riflettanza di un multistrato", Some("scienza")), ("calcola l'orbita di un satellite", Some("scienza")),
+            ("Crea un'immagine di un gioco da tavolo", None), ("fammi un video di un gatto", None), ("scrivi una email per presentare la mia app", None), ("scrivi un libro sui giochi", None), ("come si crea un gioco?", None),
+            ("Ciao, come stai?", None), ("Traduci in inglese: crea un sito", None), ("spiega cos'è un plasma", None), ("scrivi una poesia sul mare", None),
+        ] { assert_eq!(progetto(t), a, "{t}"); }
+        assert!(incerto("sviluppa un sistema per gestire le prenotazioni") && !incerto("Ciao come va oggi amico") && !incerto("crea un'immagine di un castello medievale"));
+    }
+    #[test]
+    fn sceglie_le_fonti() {
+        for (t, a) in [("Ci sono paper recenti sulle metalenti?", "paper"), ("studi clinici sull'aspirina", "paper"), ("Quali sono le notizie di oggi sull'economia?", "notizie"), ("Come vanno i mercati oggi?", "notizie"), ("ultime notizie geopolitica", "notizie"),
+            ("Chi era Enrico Fermi?", "web"), ("Qual è la capitale della Francia?", "web"), ("Ciao, come ti chiami?", ""), ("Scrivi una poesia", ""), ("Qual è il mio nome?", ""), ("Traduci: oggi piove", "")] { assert_eq!(ricerca(t), a, "{t}"); }
+        assert_eq!(ricerca(&format!("chi è costui? {}", "parola ".repeat(80))), "");
+        assert_eq!(indirizzi("leggi https://arxiv.org/abs/1234.5, e poi (http://a.it/x)"), ["https://arxiv.org/abs/1234.5", "http://a.it/x"]);
+    }
+    #[test]
+    fn nomi() {
+        for (t, a) in [("Crea un gioco di macchine", "Gioco di macchine"), ("fammi un'app per la spesa.", "App per la spesa"), ("crea", "Nuovo progetto")] { assert_eq!(nome_progetto(t), a); }
+    }
+    #[test]
+    fn modelli_per_il_pc() {
+        let c: Catalogo = serde_json::from_str(include_str!("../catalogo.json")).unwrap();
+        let n = |r, v, l: u64| consigliati(&c, r, v, l * 1_000_000_000).iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+        assert_eq!(n(16, 0, 500), ["qwen3.5-4b", "qwen2.5-coder-7b"]);
+        assert_eq!(n(16, 8, 500), ["qwen3.5-9b", "qwen2.5-coder-7b", "flux2-klein-4b"]);
+        assert_eq!(n(32, 16, 500), ["qwen4-35b-a3b", "flux2-klein-4b", "wan2.2-5b", "trellis2-4b"]);
+        assert!(n(16, 0, 9).is_empty());
+    }
+}
