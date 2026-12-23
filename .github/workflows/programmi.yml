@@ -1,0 +1,44 @@
+name: Programmi esterni
+on:
+  push:
+    branches: [main]
+    paths: ["core/src/programmi.rs", "core/modelli/**", "scripts/prova_programmi.py", ".github/workflows/programmi.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: programmi-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p nostra-server
+      - run: sudo apt-get update -q && sudo apt-get install -yq blender xvfb python3-tk zip && sudo snap install freecad
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - name: Godot, dal modello di partenza a exe, web e APK
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir g && cp -r core/modelli/godot/. g/ && cd g
+          grep -rlE '@(NOME|FILE|PAC)@' . | xargs sed -i 's/@NOME@/Prova/g; s/@FILE@/Prova/g; s/@PAC@/nostra.app.prova/g'
+          bash costruisci.sh; test -s uscita/Prova.apk; file uscita/*
+          sudo ln -s "$(ls $HOME/godot-*/Godot_v*_linux.x86_64)" /usr/local/bin/godot
+      - name: Estensione per Chrome, Edge e Firefox
+        run: |
+          mkdir e && cp -r core/modelli/estensione/. e/ && cd e
+          grep -rlE '@(NOME|FILE|ID)@' . | xargs sed -i 's/@NOME@/Prova/g; s/@FILE@/Prova/g; s/@ID@/prova/g'
+          npx --yes web-ext@10 lint --source-dir . --ignore-files ".github/**"
+      - run: mkdir -p $HOME/t && TMPDIR=$HOME/t xvfb-run -a python3 scripts/prova_programmi.py target/debug/Nostra blender:esegui freecad:esegui godot:controlla ottica:esegui python:esegui python:costruisci cpp:esegui script:esegui script:esegui_sh
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p nostra-server
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - run: python scripts/prova_programmi.py target/debug/Nostra.exe python:esegui python:costruisci cpp:esegui cpp:costruisci csharp:costruisci electron:esegui electron:costruisci script:esegui script:esegui_sh ottica:esegui
+        env: { PYTHONUTF8: "1" }

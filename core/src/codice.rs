@@ -180,6 +180,7 @@ impl GitHub<'_> {
         }
         let (s, rel) = self.api(M::GET, &format!("/repos/{repo}/releases/tags/ultima"), None).await?;
         if s == 200 {
+            out["file"] = rel["assets"].as_array().into_iter().flatten().map(|a| json!({"nome": a["name"], "url": a["browser_download_url"], "byte": a["size"], "data": a["updated_at"]})).collect::<Vec<_>>().into();
             if let Some(a) = rel["assets"].as_array().into_iter().flatten().find(|a| a["name"].as_str().is_some_and(|n| n.ends_with(".apk"))) {
                 out["apk"] = a["browser_download_url"].clone();
                 out["apk_data"] = a["updated_at"].clone();
@@ -191,7 +192,7 @@ impl GitHub<'_> {
 
 pub fn errori_utili(l: &str) -> String {
     let r: Vec<&str> = l.lines().map(|x| x.split_once("Z ").map(|y| y.1).unwrap_or(x)).collect();
-    let mut v: Vec<&str> = r.iter().copied().filter(|x| { let x = x.trim_start(); x.starts_with("e: ") || x.contains("error:") || x.contains("What went wrong") || x.starts_with("> ") && !x.starts_with("> Task") || x.contains("##[error]") }).take(40).collect();
+    let mut v: Vec<&str> = r.iter().copied().filter(|x| { let x = x.trim_start(); x.starts_with("e: ") || x.contains("error:") || x.contains(": error ") || x.contains("Error: ") || x.contains("ERROR: ") || x.contains("What went wrong") || x.starts_with("> ") && !x.starts_with("> Task") || x.contains("##[error]") }).take(40).collect();
     if v.is_empty() {
         v = r[r.len().saturating_sub(40)..].to_vec();
     }

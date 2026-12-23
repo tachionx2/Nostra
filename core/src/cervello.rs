@@ -1,5 +1,5 @@
 //! Centro di controllo: utenti, permessi, progetti, chat, lavori e manutenzione.
-use crate::{adesso, casuale, coda::Coda, codice, db::Db, fonti, motori::*, segreti, sha256};
+use crate::{adesso, casuale, coda::Coda, codice, db::Db, fonti, motori::*, programmi, segreti, sha256};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use futures_util::StreamExt;
 use serde_json::{json, Value};
@@ -47,6 +47,8 @@ struct Vivo {
     utente: String,
     inizio: i64,
     stato: Mutex<Value>,
+    /// true se è un programma in esecuzione (la chiave è il progetto), non una risposta.
+    progetto: bool,
 }
 impl Vivo {
     fn di(&self, v: Value) {
@@ -292,8 +294,8 @@ impl Cervello {
         let op = s(&r, "op").to_string();
         const SOLO_ADMIN: &[&str] = &["modello_installa", "modello_annulla", "modello_rimuovi", "modello_abilita", "modello_aggiungi", "modello_cerca", "compito_imposta", "catalogo_aggiorna",
             "motori", "motore_aggiorna", "motore_indietro", "utenti", "invito_crea", "utente_modifica", "utente_elimina", "dispositivo_revoca", "registro",
-            "impostazioni", "impostazioni_salva", "copia", "github_pubblica", "github_stato", "netlify_pubblica", "segreto_salva"];
-        const SOLO_CAPO: &[&str] = &["segreto_salva", "impostazioni_salva"];
+            "impostazioni", "impostazioni_salva", "copia", "github_pubblica", "github_stato", "netlify_pubblica", "segreto_salva", "programmi", "programma_percorso", "programma_installa", "officina_attiva", "officina_esegui"];
+        const SOLO_CAPO: &[&str] = &["segreto_salva", "impostazioni_salva", "programma_percorso", "programma_installa", "officina_attiva", "officina_esegui"];
         ensure!(chi.admin() || !SOLO_ADMIN.contains(&op.as_str()), "operazione riservata all'amministratore");
         ensure!(chi.capo() || !SOLO_CAPO.contains(&op.as_str()), "operazione riservata al proprietario");
         match op.as_str() {
@@ -346,11 +348,13 @@ impl Cervello {
                 let id = s(&r, "id");
                 if id.is_empty() {
                     let tipo = if s(&r, "tipo").is_empty() { "chat" } else { s(&r, "tipo") };
-                    ensure!(["chat", "web", "android", "scienza", "cad", "codice"].contains(&tipo), "tipo di progetto sconosciuto");
+                    ensure!(["chat", "web", "android", "scienza", "cad", "codice"].contains(&tipo) || programmi::TIPI.contains(&tipo), "tipo di progetto sconosciuto");
                     let id = casuale(8);
                     self.db.fai("INSERT INTO progetti(id,utente,nome,istruzioni,modello,tipo,solo_documenti,condiviso,creato) VALUES(?,?,?,?,?,?,?,?,?)", &[&id, &chi.id, &nome, &istr, &modello, &tipo, &solo, &cond, &adesso()])?;
                     if tipo == "android" {
                         codice::salva(&self.db, &id, &codice::scheletro_android(nome, &id))?;
+                    } else if programmi::TIPI.contains(&tipo) {
+                        codice::salva(&self.db, &id, &programmi::scheletro(tipo, nome, &id))?;
                     }
                     return Ok(Esito::Uno(json!({"id": id})));
                 }
@@ -363,6 +367,10 @@ impl Cervello {
                 self.progetto(chi, id, true)?;
                 self.db.fai("DELETE FROM brani WHERE progetto=?", &[&id])?;
                 self.db.fai("DELETE FROM progetti WHERE id=?", &[&id])?;
+                if id.len() == 16 && id.chars().all(|c| c.is_ascii_hexdigit()) {
+                    self.ferma(id);
+                    let _ = std::fs::remove_dir_all(self.op.dir.join("officina").join(id));
+                }
                 ok()
             }
             "documenti" => {
@@ -446,6 +454,51 @@ impl Cervello {
                 self.extra(&p, "netlify", e["sito"].clone())?;
                 self.annota(chi, &format!("pubblicato su Netlify: {}", s(&e, "url")));
                 Ok(Esito::Uno(e))
+            }
+            // officina: programmi esterni sul PC, solo per il proprietario
+            "programmi" => {
+                let me = self.clone();
+                let v = tokio::task::spawn_blocking(move || programmi::stato(|id| me.db.impostazione(&format!("programma.{id}")))).await?;
+                Ok(Esito::Uno(json!({"attiva": self.officina(), "programmi": v, "cartella": self.op.dir.join("officina").display().to_string(), "scarico": self.scarichi.lock().unwrap().iter().find(|(k, _)| k.starts_with("programma:")).map(|(k, s)| json!({"id": &k[10..], "errore": *s.errore.lock().unwrap()}))})))
+            }
+            "programma_percorso" => {
+                let (id, p) = (obbligo(&r, "id", 40)?, s(&r, "percorso"));
+                ensure!(programmi::PROGRAMMI.iter().any(|x| x.id == id), "programma sconosciuto");
+                ensure!(p.is_empty() || std::path::Path::new(p).is_file(), "il file indicato non esiste su questo PC");
+                self.db.imposta(&format!("programma.{id}"), p)?;
+                self.annota(chi, &format!("percorso del programma {id}"));
+                ok()
+            }
+            "programma_installa" => {
+                let id = obbligo(&r, "id", 40)?.to_string();
+                let passi = programmi::installa(&id)?;
+                self.annota(chi, &format!("installazione del programma {id}"));
+                self.scarica_in_fondo(format!("programma:{id}"), move |me, _| Box::pin(async move {
+                    let t = Mutex::new(String::new());
+                    programmi::esegui(passi, &me.op.dir, Default::default(), Duration::from_secs(3600), |x| t.lock().unwrap().push_str(&x)).await.map_err(|e| {
+                        let t = t.lock().unwrap();
+                        anyhow!("{e}. {}", t.lines().filter(|l| l.chars().filter(|c| c.is_alphabetic()).count() > 5).next_back().unwrap_or("").trim())
+                    })
+                }))?;
+                ok()
+            }
+            "officina_attiva" => {
+                ensure!(!self.op.telefono, "disponibile solo sul PC");
+                self.db.imposta("officina", if r["attiva"] == true { "1" } else { "" })?;
+                self.annota(chi, if r["attiva"] == true { "officina attivata" } else { "officina disattivata" });
+                ok()
+            }
+            "officina_esegui" => self.officina_esegui(chi, &r),
+            "officina_stato" => {
+                let id = s(&r, "progetto");
+                let p = self.progetto(chi, id, false)?;
+                let ultimo = std::fs::read(self.op.dir.join("officina").join(s(&p, "id")).join(".ultimo-nostra.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(|_| p["utente"] == chi.id.as_str());
+                let attivo = self.vivi.lock().unwrap().get(id).is_some_and(|v| v.utente == chi.id);
+                Ok(Esito::Uno(json!({"attiva": self.officina() && chi.capo(), "in_corso": attivo, "ultimo": ultimo, "azioni": programmi::azioni(s(&p, "tipo")).iter().map(|a| json!({"id": a.0, "nome": a.1})).collect::<Vec<_>>()})))
+            }
+            "officina_segui" => {
+                self.progetto(chi, s(&r, "progetto"), true)?;
+                self.segui(s(&r, "progetto")).map(Esito::Flusso).ok_or_else(|| anyhow!("nessuna esecuzione in corso"))
             }
             // file
             "file_carica" => {
@@ -564,15 +617,7 @@ impl Cervello {
                 self.db.imposta(&format!("compito.{}", s(&r, "compito")), s(&r, "modello"))?;
                 ok()
             }
-            "catalogo_aggiorna" => {
-                let b = self.http.get(CATALOGO_URL).send().await?.error_for_status()?.bytes().await?;
-                let c: Catalogo = serde_json::from_slice(&b).context("catalogo non valido")?;
-                ensure!(!c.modelli.is_empty() && c.modelli.iter().all(|m| nome_sicuro(&m.id) && m.file.iter().all(|f| nome_sicuro(&f.nome))), "catalogo non valido");
-                std::fs::write(self.op.dir.join("catalogo.json"), &b)?;
-                let n = c.modelli.len();
-                *self.cat.write().unwrap() = c;
-                Ok(Esito::Uno(json!({"modelli": n})))
-            }
+            "catalogo_aggiorna" => Ok(Esito::Uno(json!({"modelli": self.catalogo_nuovo().await?}))),
             "motori" => {
                 let sc = self.scarichi.lock().unwrap();
                 let c = self.cat.read().unwrap();
@@ -585,8 +630,16 @@ impl Cervello {
                 ensure!(self.motori.fisso.is_none(), "sul telefono il motore si aggiorna con l'app");
                 let m = s(&r, "id").to_string();
                 let cat = self.catalogo();
-                let u = self.motori.ultima(&m, &cat).await?;
-                if self.motori.versioni(&m).first() == Some(&u.versione) {
+                let (u, riserva) = match self.motori.ultima(&m, &cat).await {
+                    Ok(u) => (u, false),
+                    // GitHub limita le richieste anonime: in quel caso vale il catalogo di Nostra, aggiornato ogni settimana.
+                    Err(e) => {
+                        self.catalogo_nuovo().await.map_err(|_| e)?;
+                        (self.catalogo().motori.get(&m).cloned().ok_or_else(|| anyhow!("motore sconosciuto"))?, true)
+                    }
+                };
+                let v = self.motori.versioni(&m);
+                if v.first() == Some(&u.versione) || (riserva && v.contains(&u.versione)) {
                     return Ok(Esito::Uno(json!({"gia_aggiornato": true, "versione": u.versione})));
                 }
                 self.annota(chi, &format!("aggiorna il motore {m} a {}", u.versione));
@@ -665,7 +718,7 @@ impl Cervello {
             // stato e manutenzione
             "stato" => {
                 let (a, w) = self.coda.lunghezza();
-                let lavori: Vec<Value> = self.vivi.lock().unwrap().iter().filter(|(_, v)| chi.admin() || v.utente == chi.id).map(|(k, v)| json!({"chat": k, "titolo": if v.utente == chi.id { v.titolo.as_str() } else { "Lavoro di un altro utente" }, "mio": v.utente == chi.id, "inizio": v.inizio, "stato": v.stato.lock().unwrap()["stato"]})).collect();
+                let lavori: Vec<Value> = self.vivi.lock().unwrap().iter().filter(|(_, v)| chi.admin() || v.utente == chi.id).map(|(k, v)| json!({"chat": k, "titolo": if v.utente == chi.id { v.titolo.as_str() } else { "Lavoro di un altro utente" }, "mio": v.utente == chi.id, "progetto": v.progetto, "inizio": v.inizio, "stato": v.stato.lock().unwrap()["stato"]})).collect();
                 let mut o = json!({"attivi": a, "in_attesa": w, "lavori": lavori, "modello": self.motori.modello_acceso()});
                 if chi.admin() {
                     let x = tokio::task::spawn_blocking(risorse).await?;
@@ -730,6 +783,71 @@ impl Cervello {
         }
     }
 
+    async fn catalogo_nuovo(&self) -> Result<usize> {
+        let b = self.http.get(CATALOGO_URL).send().await?.error_for_status()?.bytes().await?;
+        let c: Catalogo = serde_json::from_slice(&b).context("catalogo non valido")?;
+        ensure!(!c.modelli.is_empty() && c.modelli.iter().all(|m| nome_sicuro(&m.id) && m.file.iter().all(|f| nome_sicuro(&f.nome))), "catalogo non valido");
+        std::fs::write(self.op.dir.join("catalogo.json"), &b)?;
+        let n = c.modelli.len();
+        *self.cat.write().unwrap() = c;
+        Ok(n)
+    }
+    fn officina(&self) -> bool {
+        !self.op.telefono && self.db.impostazione("officina").is_some_and(|x| x == "1")
+    }
+    fn officina_esegui(self: &Arc<Self>, chi: &Chi, r: &Value) -> Result<Esito> {
+        ensure!(self.officina(), "l'officina è spenta: attivala da Impostazioni → Programmi");
+        let p = self.progetto(chi, s(r, "progetto"), true)?;
+        let (id, tipo, azione) = (s(&p, "id").to_string(), s(&p, "tipo").to_string(), obbligo(r, "azione", 30)?.to_string());
+        let file: Vec<(String, String)> = self.db.righe("SELECT percorso, testo FROM sorgenti WHERE progetto=?", &[&id])?.iter().map(|x| (s(x, "percorso").into(), x["testo"].as_str().unwrap_or("").into())).collect();
+        ensure!(!file.is_empty(), "il progetto non ha ancora file");
+        let vivo = Arc::new(Vivo { testo: Default::default(), tx: broadcast::channel(1024).0, ferma: Default::default(), titolo: format!("Programma: {}", s(&p, "nome")), utente: chi.id.clone(), inizio: adesso(), stato: Mutex::new(json!({"stato": "preparo i file"})), progetto: true });
+        {
+            let mut g = self.vivi.lock().unwrap();
+            ensure!(!g.contains_key(&id), "è già in esecuzione");
+            g.insert(id.clone(), vivo.clone());
+        }
+        self.annota(chi, &format!("eseguito sul PC: {} ({azione})", s(&p, "nome")));
+        let rx = self.segui(&id).unwrap();
+        let (me, chi) = (self.clone(), chi.clone());
+        tokio::spawn(async move {
+            let dir = me.op.dir.join("officina").join(&id);
+            let ora = std::time::SystemTime::now();
+            let v = vivo.clone();
+            let di = move |t: String| { let mut g = v.testo.lock().unwrap(); g.push_str(&t); v.di(json!({"d": t})); };
+            let f = async {
+                programmi::prepara(&dir, &file)?;
+                let (m2, d2, t2, a2) = (me.clone(), dir.clone(), tipo.clone(), azione.clone());
+                let passi = tokio::task::spawn_blocking(move || programmi::piano(&t2, &a2, &d2, &|x| programmi::trova(x, m2.db.impostazione(&format!("programma.{x}"))))).await??;
+                vivo.di(json!({"stato": "in esecuzione sul PC"}));
+                programmi::esegui(passi, &dir, vivo.ferma.clone(), Duration::from_secs(if ["unity", "unreal"].contains(&tipo.as_str()) { 4 * 3600 } else { 3600 }), di).await
+            };
+            let esito = futures_util::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(f)).await.unwrap_or_else(|_| Err(anyhow!("errore interno")));
+            let mut creati = vec![];
+            for (n, q, b) in programmi::risultati(&dir, ora).into_iter().take(40) {
+                // Solo i file utili da aprire o scaricare; il resto rimane nella cartella sul PC.
+                if b == 0 || b > 1_500_000_000 { continue }
+                let nome = n.rsplit('/').next().unwrap_or(&n).to_string();
+                let r = (|| -> Result<String> {
+                    let (i, dest, registra) = me.nuovo_file(&chi, &nome, programmi::mime(&nome));
+                    std::fs::copy(&q, dest)?;
+                    registra(&me)?;
+                    Ok(i)
+                })();
+                if let Ok(i) = r { creati.push(json!({"id": i, "nome": n, "byte": b, "mime": programmi::mime(&nome)})) }
+            }
+            let testo = vivo.testo.lock().unwrap().clone();
+            let coda: String = { let n = testo.chars().count(); testo.chars().skip(n.saturating_sub(20000)).collect() };
+            let (stato, err) = match &esito { Ok(()) => ("ok", None), Err(e) if e.to_string() == "interrotto" => ("interrotto", None), Err(e) => ("errore", Some(format!("{e:#}"))) };
+            let fine = json!({"fine": true, "esito": stato, "errore": err, "creati": creati, "azione": azione, "quando": adesso()});
+            let mut u = fine.clone();
+            u["testo"] = coda.into();
+            let _ = std::fs::write(dir.join(".ultimo-nostra.json"), u.to_string());
+            me.vivi.lock().unwrap().remove(&id);
+            vivo.di(fine);
+        });
+        Ok(Esito::Flusso(rx))
+    }
     fn extra(&self, p: &Value, k: &str, v: Value) -> Result<()> {
         let mut x: Value = serde_json::from_str(s(p, "extra")).unwrap_or(json!({}));
         x[k] = v;
@@ -795,7 +913,7 @@ impl Cervello {
         let mut compito = s(r, "compito").to_string();
         if compito.is_empty() || compito == "auto" {
             compito = match prog.as_ref().map(|p| s(p, "tipo")) {
-                Some("web") => "giochi", Some("android" | "codice") => "codice", Some("cad") => "cad", Some("scienza") => "scienza",
+                Some("web") => "giochi", Some("cad" | "freecad") => "cad", Some("scienza" | "ottica") => "scienza", Some("godot" | "unity" | "unreal") => "giochi", Some(t) if t != "chat" => "codice",
                 _ => indovina(&testo, !rif.is_empty()),
             }.into();
         }
@@ -807,11 +925,11 @@ impl Cervello {
 
         let id = conv.as_ref().map(|c| s(c, "id").to_string()).unwrap_or_else(|| casuale(8));
         let titolo: String = conv.as_ref().map(|c| s(c, "titolo").to_string()).unwrap_or_else(|| testo.lines().next().unwrap_or("").chars().take(60).collect());
-        let vivo = Arc::new(Vivo { testo: Default::default(), tx: broadcast::channel(1024).0, ferma: Default::default(), titolo: titolo.clone(), utente: chi.id.clone(), inizio: adesso(), stato: Mutex::new(json!({"stato": "in coda"})) });
+        let vivo = Arc::new(Vivo { testo: Default::default(), tx: broadcast::channel(1024).0, ferma: Default::default(), titolo: titolo.clone(), utente: chi.id.clone(), inizio: adesso(), stato: Mutex::new(json!({"stato": "in coda"})), progetto: false });
         {
             let mut g = self.vivi.lock().unwrap();
             ensure!(!g.contains_key(&id), "aspetta la fine della risposta in corso");
-            ensure!(chi.admin() || g.values().filter(|v| v.utente == chi.id).count() < 3, "hai già 3 lavori in corso: aspetta che ne finisca uno");
+            ensure!(chi.admin() || g.values().filter(|v| v.utente == chi.id && !v.progetto).count() < 3, "hai già 3 lavori in corso: aspetta che ne finisca uno");
             g.insert(id.clone(), vivo.clone());
         }
         let salva = || -> Result<i64> {
@@ -888,7 +1006,7 @@ impl Cervello {
             let tipo = s(p, "tipo");
             if tipo != "chat" {
                 if tipo == "scienza" { sis += GUIDA_SCIENZA } else { sis += codice::GUIDA }
-                match tipo { "web" => sis += codice::GUIDA_WEB, "cad" => sis += codice::GUIDA_CAD, "android" => sis += codice::GUIDA_ANDROID, _ => {} }
+                match tipo { "web" => sis += codice::GUIDA_WEB, "cad" => sis += codice::GUIDA_CAD, "android" => sis += codice::GUIDA_ANDROID, t => sis += programmi::guida(t) }
                 sis += &codice::contesto(&self.db, pid, (m.contesto as usize / 2) * 3 / 2)?;
             }
         } else if compito == "traduzione" {
@@ -1078,7 +1196,7 @@ pub fn indovina(t: &str, allegato: bool) -> &'static str {
     if allegato && re(r"\b(modifica|cambia|togli|rimuovi|aggiungi|sostituisci|trasforma|colora|ritocca|edit|remove|replace|change)\w*") { return "modifica"; }
     if re(r"\b(traduci|traduzione|tradurre|traducimi|translate)\b") { return "traduzione"; }
     if re(r"\b(step|cad|cadquery|openscad|parametric\w*)\b") && re(r"\b(pezzo|staffa|supporto|modello|part|bracket|disegn\w*|crea)\b") { return "cad"; }
-    if re(r"```|\b(python|javascript|typescript|html|css|php|kotlin|java|c\+\+|powershell|rust|sql|godot|gdscript|script|codice|funzione|debug|compil\w*|programma che|apk|regex|api)\b") { return "codice"; }
+    if re(r"```|\bc(#|\+\+)|\b(python|javascript|typescript|html|css|php|kotlin|java|powershell|rust|sql|godot|gdscript|unity|unreal|blender|freecad|electron|bash|exe|estensione (per )?(chrome|firefox|edge)|script|codice|funzione|debug|compil\w*|programma che|apk|regex|api)\b") { return "codice"; }
     if re(r"\b(equazion\w*|calcol\w*|fisic\w*|ottic\w*|foton\w*|plasm\w*|metasuperfic\w*|metasurface\w*|metalen\w*|chimic\w*|astrofisic\w*|meccanic\w*|termodinamic\w*|quantistic\w*|diffrazion\w*|rifrazion\w*|integral\w*|derivat\w*)\b") { return "scienza"; }
     if re(r"\b(paper|articoli scientific\w*|arxiv|pubmed|letteratura scientifica)\b") { return "ricerca"; }
     "chat"
@@ -1158,7 +1276,7 @@ mod prove {
     #[test]
     fn compiti() {
         for (t, a, c) in [("Crea un'immagine di un castello", false, "immagine"), ("fammi un video di un gatto", false, "video"), ("Traduci in inglese: ciao", false, "traduzione"),
-            ("Scrivi uno script python che ordina", false, "codice"), ("Togli lo sfondo", true, "modifica"), ("Trasforma in mesh 3d", true, "3d"), ("Ciao, come stai?", false, "chat"),
+            ("Scrivi uno script python che ordina", false, "codice"), ("Togli lo sfondo", true, "modifica"), ("Trasforma in mesh 3d", true, "3d"), ("Ciao, come stai?", false, "chat"), ("Scrivi in C++ un ordinamento", false, "codice"), ("Un programma in C# per Windows", false, "codice"), ("Crea un'estensione per Chrome", false, "codice"),
             ("Calcola la lunghezza di propagazione del plasmone sull'oro", false, "scienza"), ("Crea una staffa in formato STEP", false, "cad"), ("Immagina di essere Dante", false, "chat")] {
             assert_eq!(indovina(t, a), c, "{t}");
         }
