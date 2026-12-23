@@ -33,7 +33,8 @@ try:
     r = testo(api("chat_invia", testo="Qual è la capitale della Francia?")); print("risposta:", r, f"({time.time()-t:.1f} s)"); assert "Pari" in r
     pr = api("progetto_salva", nome="FAQ", istruzioni="", solo_documenti=True)[0]["id"]
     api("documento_aggiungi", progetto=pr, nome="Garanzia", testo="Domanda: Quanto dura la garanzia?\nRisposta: La garanzia dura 37 mesi.", tipo="risposta")
-    r = testo(api("chat_invia", progetto=pr, testo="Quanto dura la garanzia?")); print("documenti:", r); assert "37" in r
+    for q in ("Quanto dura la garanzia?", "Per quanti mesi vale la garanzia?", "garanzia"):
+        r = testo(api("chat_invia", progetto=pr, testo=q)); print("documenti:", r); assert "37" in r, q
     print("consigliati:", api("modelli_consigliati")[0])
     # tutto automatico: Nostra decide da sola dove cercare e che progetto creare
     for q in ("Chi era Enrico Fermi?", "Quali sono le notizie di oggi sull'economia?", "Riassumi in una frase https://arxiv.org/abs/1706.03762"):

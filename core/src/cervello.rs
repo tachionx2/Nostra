@@ -1125,7 +1125,7 @@ impl Cervello {
 
         let ragiona = r["ragiona"] == true || (r["ragiona"] == "auto" && automatico::ragiona(testo) && video_gb() >= 6);
         v.di(json!({"stato": "leggo la richiesta"}));
-        let corpo = json!({"messages": storia, "stream": true, "temperature": if ["chat", "immagine"].contains(&compito) { 0.7 } else { 0.2 }, "chat_template_kwargs": {"enable_thinking": ragiona}, "cache_prompt": true});
+        let corpo = json!({"messages": storia, "stream": true, "temperature": if solo { 0.0 } else if elenco.is_empty() && ["chat", "immagine"].contains(&compito) { 0.7 } else { 0.2 }, "chat_template_kwargs": {"enable_thinking": ragiona}, "cache_prompt": true});
         let ris = tokio::select! {
             x = self.http.post(format!("{base}/v1/chat/completions")).bearer_auth(&chiave).json(&corpo).send() => x?,
             _ = v.ferma.notified() => bail!("interrotto"),
