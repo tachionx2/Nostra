@@ -11,6 +11,7 @@ flate2 = "1"
 futures-util = "0.3"
 iroh = "1.7"
 pdf-extract = "0.9"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rand = "0.9"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json", "stream", "http2"] }

@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><script>
+// Riceve la pagina da provare e la scrive qui dentro: nessun accesso a Nostra, nessuna rete.
+addEventListener("message", e => { if (e.source !== parent || !e.data.html) return; document.open(); document.write(e.data.html); document.close() });
+parent.postMessage({ pronto: true }, "*");
+</script>

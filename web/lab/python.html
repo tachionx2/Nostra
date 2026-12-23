@@ -1,0 +1,51 @@
+<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>:root{color-scheme:light dark}body{margin:0;padding:14px;font:14px/1.5 ui-monospace,Consolas,monospace;background:light-dark(#fff,#16191a);color:light-dark(#1b2423,#e4e9e7)}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.e{color:light-dark(#a3231b,#ff9d93)}img{max-width:100%;background:#fff;border-radius:8px;margin:10px 0;display:block}#s{opacity:.7;margin-bottom:8px}</style>
+<div id="s">Preparo Python…</div><div id="o"></div>
+<script type="module">
+import { base, manda, attendi, operaio } from "./comune.js";
+const s = document.getElementById("s"), o = document.getElementById("o"); let w, testo = "";
+const riga = (t, c) => { let p = o.lastElementChild; if (!p || p.tagName !== "PRE" || p.className !== (c || "")) { p = document.createElement("pre"); p.className = c || ""; o.append(p) } p.textContent += t + "\n"; if (testo.length < 20000) testo += t + "\n" };
+const motore = `
+import { loadPyodide } from ${JSON.stringify(base + "lib/pyodide/pyodide.mjs")};
+const di = (k, v, t) => postMessage({ k, v }, t || []);
+let py;
+onmessage = async e => { try {
+  py = await loadPyodide({ indexURL: ${JSON.stringify(base + "lib/pyodide/")}, stdout: t => di("t", t), stderr: t => di("w", t) });
+  const { file, avvio } = e.data;
+  for (const [n, t] of Object.entries(file)) { const d = n.split("/").slice(0, -1); let p = "/home/pyodide"; for (const x of d) { p += "/" + x; try { py.FS.mkdir(p) } catch {} } py.FS.writeFile("/home/pyodide/" + n, t) }
+  di("s", "Carico le librerie…");
+  const tutto = Object.values(file).join("\\n");
+  await py.loadPackagesFromImports(tutto, { messageCallback() {} });
+  if (/matplotlib/.test(file[avvio])) await py.runPythonAsync(\`
+import os; os.environ["MPLBACKEND"] = "AGG"
+import matplotlib, matplotlib.pyplot as _p, io as _io, base64 as _b
+matplotlib.rcParams["figure.dpi"] = 130
+def _mostra(*a, **k):
+    from js import postMessage; from pyodide.ffi import to_js; from js import Object
+    for n in _p.get_fignums():
+        f = _io.BytesIO(); _p.figure(n).savefig(f, format="png", bbox_inches="tight")
+        postMessage(to_js({"k": "i", "v": _b.b64encode(f.getvalue()).decode()}, dict_converter=Object.fromEntries))
+    _p.close("all")
+_p.show = _mostra\`);
+  di("s", "Calcolo in corso…");
+  await py.runPythonAsync("import sys; sys.path.insert(0, '/home/pyodide')\\nimport runpy as _r; _r.run_path('/home/pyodide/" + avvio + "', run_name='__main__')");
+  if (/matplotlib/.test(file[avvio])) await py.runPythonAsync("_p.show()");
+  di("f", true);
+} catch (x) { di("e", String(x.message || x).split("\\n").filter(l => !/_pyodide|runpy|<exec>/.test(l)).slice(-14).join("\\n")); di("f", false) } };`;
+attendi(async d => {
+  if (d.ferma) { w?.terminate(); s.textContent = "Fermato."; manda({ fine: true, ok: false, testo: testo + "(fermato)" }); return }
+  if (!d.file) return;
+  w?.terminate(); o.textContent = ""; testo = ""; const t0 = performance.now();
+  const file = { "nostra_fisica.py": await (await fetch(base + "py/nostra_fisica.py")).text(), ...d.file };
+  const avvio = file[d.avvio] !== undefined ? d.avvio : "main.py" in file ? "main.py" : Object.keys(d.file).find(n => n.endsWith(".py"));
+  if (!avvio) { s.textContent = "Non c'è un file Python da eseguire."; return }
+  w = operaio(motore);
+  w.onerror = e => { riga("Errore: " + e.message, "e"); manda({ fine: true, ok: false, testo }) };
+  w.onmessage = ({ data: { k, v } }) => {
+    if (k === "t" || k === "w") riga(v, k === "w" ? "e" : ""); else if (k === "s") s.textContent = v; else if (k === "e") riga(v, "e");
+    else if (k === "i") { const i = new Image; i.src = "data:image/png;base64," + v; i.alt = "Grafico"; o.append(i); testo += "[grafico]\n"; manda({ immagine: v }) }
+    else if (k === "f") { s.textContent = (v ? "Finito in " : "Interrotto da un errore dopo ") + ((performance.now() - t0) / 1000).toFixed(1) + " s"; w.terminate(); manda({ fine: true, ok: v, testo }) }
+  };
+  w.postMessage({ file, avvio });
+});
+</script></html>

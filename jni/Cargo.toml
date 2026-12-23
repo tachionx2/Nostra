@@ -1,0 +1,16 @@
+[package]
+name = "nostra-jni"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "nostra"
+crate-type = ["cdylib"]
+
+[dependencies]
+anyhow = "1"
+iroh = "1.7"
+jni = "0.21"
+nostra-core = { path = "../core" }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }

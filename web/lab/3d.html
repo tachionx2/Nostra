@@ -1,0 +1,54 @@
+<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>:root{color-scheme:light dark}html,body{margin:0;height:100%;overflow:hidden;font:14px system-ui;background:light-dark(#eef1f0,#16191a);color:light-dark(#1b2423,#e4e9e7)}canvas{display:block;touch-action:none}#s{position:absolute;left:12px;top:10px;right:12px;white-space:pre-wrap}#p{position:absolute;left:8px;right:8px;bottom:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 12px;max-height:38%;overflow:auto;padding:10px;border-radius:12px;background:light-dark(#ffffffe8,#202526e8)}#p:empty{display:none}#p label{display:flex;justify-content:space-between;gap:8px;align-items:center}#p input{width:72px;font:inherit;padding:4px;border-radius:6px;border:1px solid #8886;background:transparent;color:inherit}</style>
+<div id="s">Preparo la vista 3D…</div><div id="p"></div>
+<script type="importmap">{"imports":{"three":"../lib/three/three.module.js"}}</script>
+<script type="module">
+import { base, manda, attendi, operaio } from "./comune.js";
+import * as T from "three";
+import { OrbitControls } from "../lib/three/jsm/controls/OrbitControls.js";
+import { GLTFLoader } from "../lib/three/jsm/loaders/GLTFLoader.js";
+import { STLLoader } from "../lib/three/jsm/loaders/STLLoader.js";
+import { OBJLoader } from "../lib/three/jsm/loaders/OBJLoader.js";
+import { GLTFExporter } from "../lib/three/jsm/exporters/GLTFExporter.js";
+import { OBJExporter } from "../lib/three/jsm/exporters/OBJExporter.js";
+import { STLExporter } from "../lib/three/jsm/exporters/STLExporter.js";
+import { RoomEnvironment } from "../lib/three/jsm/environments/RoomEnvironment.js";
+const s = document.getElementById("s"), pp = document.getElementById("p");
+const r = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); document.body.append(r.domElement);
+const sc = new T.Scene, cam = new T.PerspectiveCamera(40, 1, .01, 1e5), oc = new OrbitControls(cam, r.domElement); oc.enableDamping = true;
+const pm = new T.PMREMGenerator(r); sc.environment = pm.fromScene(new RoomEnvironment, .04).texture; const luce = new T.DirectionalLight(0xffffff, 1.2); luce.position.set(1, 2, 3); sc.add(luce);
+const lato = () => { r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix() }; addEventListener("resize", lato); lato();
+r.setAnimationLoop(() => { oc.update(); r.render(sc, cam) });
+let og, w, step, cad = false;
+const mostra = (x, tieni) => { if (og) { sc.remove(og); og.traverse?.(m => m.geometry?.dispose()) } og = x; sc.add(x); const b = new T.Box3().setFromObject(x), c = b.getCenter(new T.Vector3), d = b.getSize(new T.Vector3), l = d.length() || 1; if (!tieni) { oc.target.copy(c); cam.position.copy(c).add(new T.Vector3(.9, cad ? -1.1 : .7, cad ? .8 : 1.1).multiplyScalar(l)); cam.near = l / 500; cam.far = l * 50; cam.updateProjectionMatrix() } return d };
+const motore = `
+import * as replicad from ${JSON.stringify(base + "lib/replicad/replicad.js")};
+import occ from ${JSON.stringify(base + "lib/occ/replicad_single.js")};
+const pronto = occ({ locateFile: () => ${JSON.stringify(base + "lib/occ/replicad_single.wasm")} }).then(o => replicad.setOC(o));
+onmessage = async e => { try { await pronto;
+  const { codice, valori } = e.data, pulito = codice.replace(/^\\s*import .*$/gm, "").replace(/^export\\s+(default\\s+)?/gm, "");
+  const f = new Function("replicad", pulito + "\\n;return { main: typeof main === 'function' ? main : null, p: typeof defaultParams === 'object' ? defaultParams : {} }")(replicad);
+  if (!f.main) throw new Error("manca la funzione main(replicad, params)");
+  const p = { ...f.p, ...valori }; let x = f.main(replicad, p); if (Array.isArray(x)) x = replicad.makeCompound(x.map(y => y.shape || y)); x = x.shape || x;
+  const m = x.mesh({ tolerance: .05, angularTolerance: .3 }), b = x.boundingBox; let vol = null; try { vol = replicad.measureVolume(x) } catch {}
+  postMessage({ m, p, base: f.p, dim: [b.width, b.height, b.depth], vol, step: await x.blobSTEP().arrayBuffer() });
+} catch (x) { postMessage({ errore: typeof x === "number" ? "la geometria richiesta non è costruibile (per esempio un raccordo troppo grande)" : String(x.message || x) }) } };`;
+const geo = m => { const g = new T.BufferGeometry; g.setAttribute("position", new T.Float32BufferAttribute(m.vertices, 3)); g.setAttribute("normal", new T.Float32BufferAttribute(m.normals, 3)); g.setIndex(m.triangles); return g };
+const costruisci = (codice, valori, tieni) => {
+  cad = true; cam.up.set(0, 0, 1); s.textContent = "Costruisco il pezzo…"; w ||= operaio(motore);
+  w.onerror = e => { s.textContent = "Errore: " + e.message; manda({ fine: true, ok: false, testo: e.message }) };
+  w.onmessage = ({ data: d }) => {
+    if (d.errore) { s.textContent = "Errore: " + d.errore; manda({ fine: true, ok: false, testo: d.errore }); return }
+    step = d.step; mostra(new T.Mesh(geo(d.m), new T.MeshStandardMaterial({ color: 0x7fa8a0, metalness: .25, roughness: .5, side: T.DoubleSide })), tieni);
+    s.textContent = d.dim.map(x => x.toFixed(2)).join(" × ") + " mm" + (d.vol ? "\nVolume " + (d.vol / 1000).toFixed(2) + " cm³" : "");
+    if (!tieni) { pp.textContent = ""; for (const [k, v] of Object.entries(d.p)) if (typeof v === "number") { const l = document.createElement("label"), i = document.createElement("input"); i.type = "number"; i.step = "any"; i.value = v; l.append(k, i); i.onchange = () => costruisci(codice, Object.fromEntries([...pp.querySelectorAll("label")].map(q => [q.firstChild.textContent, +q.querySelector("input").value])), true); pp.append(l) } }
+    manda({ fine: true, ok: true, testo: s.textContent, formati: ["step", "stl", "glb", "obj"] });
+  };
+  w.postMessage({ codice, valori });
+};
+attendi(async d => { try {
+  if (d.codice) { w?.terminate(); w = null; costruisci(d.codice, {}) }
+  else if (d.modello) { const e = d.est; let x; if (e === "stl") x = new T.Mesh(new STLLoader().parse(d.modello), new T.MeshStandardMaterial({ color: 0x9aa7a5, roughness: .6 })); else if (e === "obj") x = new OBJLoader().parse(new TextDecoder().decode(d.modello)); else x = (await new GLTFLoader().parseAsync(d.modello, "")).scene; mostra(x); s.textContent = ""; manda({ fine: true, ok: true, formati: ["glb", "stl", "obj"] }) }
+  else if (d.esporta) { let b, f = d.esporta; if (f === "step") b = step; else if (f === "stl") b = new STLExporter().parse(og, { binary: true }).buffer; else if (f === "obj") b = new TextEncoder().encode(new OBJExporter().parse(og)).buffer; else { const c = og.clone(); if (cad) { c.rotation.x = -Math.PI / 2; c.scale.setScalar(.001); c.updateMatrixWorld() } b = await new GLTFExporter().parseAsync(c, { binary: true }) } b = b.slice(0); manda({ esportato: f, dati: b }, [b]) }
+} catch (x) { s.textContent = "Errore: " + (x.message || x); manda({ fine: true, ok: false, testo: String(x.message || x) }) } });
+</script></html>

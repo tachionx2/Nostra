@@ -599,6 +599,10 @@ impl Cervello {
                 self.annota(chi, &format!("motore {} riportato a {v}", s(&r, "id")));
                 Ok(Esito::Uno(json!({"versione": v})))
             }
+            "qr" => {
+                let q = qrcode::QrCode::with_error_correction_level(obbligo(&r, "testo", 2500)?, qrcode::EcLevel::L)?;
+                Ok(Esito::Uno(json!({"svg": q.render::<qrcode::render::svg::Color>().min_dimensions(320, 320).quiet_zone(true).build()})))
+            }
             // persone
             "utenti" => Ok(Esito::Uno(json!({"utenti": self.db.righe("SELECT id, nome, ruolo, attivo, limite, energia FROM utenti ORDER BY creato", &[])?, "dispositivi": self.db.righe("SELECT id, utente, nome, visto FROM dispositivi ORDER BY creato", &[])?}))),
             "invito_crea" => {
