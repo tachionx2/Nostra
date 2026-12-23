@@ -19,5 +19,5 @@ if [ $R = 0 ] && [ -n "$2" ]; then
   foto 5-modello-telefono
   adb shell ps -A | grep -iE 'nostra|llama'; adb shell cat /proc/meminfo | head -3
 fi
-adb logcat -d | grep -E "AndroidRuntime|FATAL|chromium" | tail -60 > foto/diario.txt
+{ adb logcat -d -b crash | tail -120; adb logcat -d | grep -E "AndroidRuntime|FATAL|chromium|DEBUG|libc|nostra" | tail -120; } > foto/diario.txt
 exit $R
