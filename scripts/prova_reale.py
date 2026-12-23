@@ -42,7 +42,7 @@ try:
         print("AUTO", q, "->", {x["origine"] for x in f}, testo(v)[:350].replace("\n", " "), [x["avviso"] for x in v if "avviso" in x], f"{time.time()-t:.0f} s"); assert f
     for d, serve in (("10.7717/peerj.4375", True), ("10.48550/arXiv.1706.03762", True), ("10.1126/science.aaf6644", False)):  # il terzo e' a pagamento
         v = api("chat_invia", testo="Di cosa parla l'articolo con DOI " + d + "?", compito="auto", cerca="auto"); f = next((x["fonti"] for x in v if "fonti" in x), [])
-        print("DOI", d, "->", [(x["origine"], x["url"], x["titolo"][:60]) for x in f], [x["avviso"] for x in v if "avviso" in x], testo(v)[:150].replace("\n", " ")); assert f and (not serve or f[0]["origine"].startswith("Versione gratuita"))
+        print("DOI", d, "->", [(x["origine"], x["url"], x["titolo"][:60]) for x in f], [x["avviso"] for x in v if "avviso" in x], testo(v)[:300].replace("\n", " ")); assert f and (not serve or f[0]["origine"].startswith("Versione gratuita")); assert "non è presente" not in testo(v)[:200], "non riconosce l'articolo"
     def fino_al_progetto(q):
         r = urllib.request.urlopen(urllib.request.Request(B + "api", json.dumps({"op": "chat_invia", "testo": q, "compito": "auto", "cerca": "auto"}).encode(), {"x-nostra": G}), timeout=600); c = g = None
         for l in r:

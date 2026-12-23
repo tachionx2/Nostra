@@ -1135,7 +1135,7 @@ impl Cervello {
         if let Some(d) = &doi {
             v.di(json!({"stato": "cerco una versione gratuita dell'articolo"}));
             match fonti::da_doi(&self.http, d).await {
-                Ok(mut x) => { let t: String = s(&x, "testo").chars().take(m.contesto as usize / 2).collect(); x["testo"] = t.into(); elenco.push(x) }
+                Ok(mut x) => { let t: String = s(&x, "testo").chars().take(m.contesto as usize / 2).collect(); x["testo"] = format!("Questo è l'articolo richiesto, con DOI {d}. {t}").into(); elenco.push(x) }
                 Err(e) => v.di(json!({"avviso": format!("DOI {d}: {e}")})),
             }
         }
