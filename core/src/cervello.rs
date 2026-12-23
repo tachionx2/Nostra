@@ -168,6 +168,12 @@ impl Cervello {
     }
 
     // ---------- modelli ----------
+    /// Modelli che girano su servizi in rete, scelti dal proprietario. L'ultimo aggiunto è il primo.
+    fn remoti(&self) -> Vec<Modello> {
+        self.db.impostazione("modelli_rete").and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+    /// Un modello in rete non viene mai scelto da solo: il testo uscirebbe dal dispositivo.
+    fn vuole_rete(id: &str) -> bool { id == "@rete" || id.starts_with("rete-") }
     pub fn catalogo(&self) -> Catalogo {
         let mut c = self.cat.read().unwrap().clone();
         if let Some(x) = self.db.impostazione("modelli_extra").and_then(|t| serde_json::from_str::<Vec<Modello>>(&t).ok()) {
@@ -175,8 +181,9 @@ impl Cervello {
             c.modelli.extend(x);
         }
         if self.op.telefono {
-            c.modelli.retain(|m| m.tipo == "testo" && m.byte() < 3_200_000_000);
+            c.modelli.retain(|m| m.tipo == "testo" && m.byte() < (ram_totale() * 400_000_000).max(3_200_000_000));
         }
+        c.modelli.extend(self.remoti());
         c
     }
     fn modello(&self, id: &str) -> Result<Modello> {
@@ -199,6 +206,10 @@ impl Cervello {
         let c = self.catalogo();
         let tipo = Self::tipo_di(compito);
         let usabile = |m: &&Modello| m.tipo == tipo && self.motori.installato(m) && (chi.admin() || !spenti.contains(&m.id)) && (compito != "modifica" || m.riferimenti);
+        if richiesto == "@rete" {
+            ensure!(tipo == "testo", "i modelli in rete lavorano solo con il testo: per immagini, video e 3D usa il PC");
+            return c.modelli.iter().find(|m| m.remoto.is_some() && (chi.admin() || !spenti.contains(&m.id))).cloned().ok_or_else(|| anyhow!("Non c'è ancora un modello in rete: aggiungilo da Modelli."));
+        }
         if !richiesto.is_empty() {
             let m = c.modelli.iter().find(|m| m.id == richiesto).ok_or_else(|| anyhow!("modello sconosciuto"))?;
             if m.tipo == tipo {
@@ -211,7 +222,7 @@ impl Cervello {
             return Ok(m.clone());
         }
         let ram = ram_totale() + video_gb();
-        c.modelli.iter().filter(usabile)
+        c.modelli.iter().filter(usabile).filter(|m| m.remoto.is_none())
             .max_by_key(|m| {
                 // Entra davvero in memoria? Altrimenti il PC userebbe il disco e risponderebbe lentissimo.
                 let entra = m.byte() / 1_000_000 < ram * 850;
@@ -300,10 +311,10 @@ impl Cervello {
     // ---------- porta d'ingresso ----------
     pub async fn esegui(self: &Arc<Self>, chi: &Chi, r: Value) -> Result<Esito> {
         let op = s(&r, "op").to_string();
-        const SOLO_ADMIN: &[&str] = &["modelli_consigliati", "modello_installa", "modello_annulla", "modello_rimuovi", "modello_abilita", "modello_aggiungi", "modello_cerca", "compito_imposta", "catalogo_aggiorna",
+        const SOLO_ADMIN: &[&str] = &["modelli_consigliati", "modello_installa", "modello_annulla", "modello_rimuovi", "modello_abilita", "modello_aggiungi", "modello_cerca", "modello_rete_salva", "modello_rete_elenco", "compito_imposta", "catalogo_aggiorna",
             "motori", "motore_aggiorna", "motore_indietro", "utenti", "invito_crea", "utente_modifica", "utente_elimina", "dispositivo_revoca", "registro",
             "impostazioni", "impostazioni_salva", "copia", "github_pubblica", "github_stato", "netlify_pubblica", "segreto_salva", "programmi", "programma_percorso", "programma_installa", "officina_attiva", "officina_esegui"];
-        const SOLO_CAPO: &[&str] = &["segreto_salva", "impostazioni_salva", "programma_percorso", "programma_installa", "officina_attiva", "officina_esegui"];
+        const SOLO_CAPO: &[&str] = &["modello_rete_salva", "modello_rete_elenco", "segreto_salva", "impostazioni_salva", "programma_percorso", "programma_installa", "officina_attiva", "officina_esegui"];
         ensure!(chi.admin() || !SOLO_ADMIN.contains(&op.as_str()), "operazione riservata all'amministratore");
         ensure!(chi.capo() || !SOLO_CAPO.contains(&op.as_str()), "operazione riservata al proprietario");
         match op.as_str() {
@@ -563,15 +574,16 @@ impl Cervello {
                     if !chi.admin() && (!inst || sp.contains(&m.id)) { return None; }
                     let d = sc.get(&m.id).map(|x| json!({"fatto": x.fatto.load(Ordering::Relaxed), "totale": x.totale.load(Ordering::Relaxed), "errore": *x.errore.lock().unwrap()}));
                     Some(json!({"id": m.id, "nome": m.nome, "tipo": m.tipo, "descrizione": m.descrizione, "byte": m.byte(), "ram_gb": m.ram_gb, "licenza": m.licenza, "adatto_a": m.adatto_a,
-                        "installato": inst, "abilitato": !sp.contains(&m.id), "adatto_al_pc": m.ram_gb <= ram + 1, "scarico": d, "acceso": self.motori.modello_acceso() == m.id}))
+                        "in_rete": m.remoto.as_ref().map(|x| &x.base), "installato": inst, "abilitato": !sp.contains(&m.id), "adatto_al_pc": if self.op.telefono { automatico::adatto_al_telefono(m, ram) } else { m.ram_gb <= ram + 1 }, "scarico": d, "acceso": self.motori.modello_acceso() == m.id}))
                 }).collect();
                 let comp: serde_json::Map<String, Value> = COMPITI.iter().map(|c| (c.to_string(), json!({"scelto": self.db.impostazione(&format!("compito.{c}")), "usato": self.scegli(c, "", chi).ok().map(|m| m.id)}))).collect();
                 Ok(Esito::Uno(json!({"modelli": v, "compiti": comp, "spazio_libero": spazio_libero(&self.op.dir), "ram_gb": ram})))
             }
             "modelli_consigliati" => {
                 let (ram, video) = (ram_totale(), tokio::task::spawn_blocking(video_gb).await?);
-                let v = if self.op.telefono { self.catalogo().modelli.into_iter().filter(|m| m.ram_gb <= ram + 1).max_by_key(|m| m.ram_gb).into_iter().collect() } else { automatico::consigliati(&self.catalogo(), ram, video, spazio_libero(&self.op.dir)) };
-                Ok(Esito::Uno(json!({"ram_gb": ram, "video_gb": video, "modelli": v.iter().map(|m| json!({"id": m.id, "nome": m.nome, "tipo": m.tipo, "byte": m.byte(), "installato": self.motori.installato(m)})).collect::<Vec<_>>()})))
+                let scelte: Vec<Value> = if self.op.telefono { automatico::scelte_telefono(&self.catalogo(), ram).iter().map(|(m, g)| json!({"id": m.id, "nome": m.nome, "byte": m.byte(), "giudizio": g, "installato": self.motori.installato(m)})).collect() } else { vec![] };
+                let v = if self.op.telefono { self.catalogo().modelli.into_iter().filter(|m| m.remoto.is_none() && !m.id.starts_with("mio-") && automatico::adatto_al_telefono(m, ram) && m.adatto_a.iter().any(|a| a == "chat")).max_by_key(|m| m.byte()).into_iter().collect() } else { automatico::consigliati(&self.catalogo(), ram, video, spazio_libero(&self.op.dir)) };
+                Ok(Esito::Uno(json!({"ram_gb": ram, "video_gb": video, "scelte": scelte, "modelli": v.iter().map(|m| json!({"id": m.id, "nome": m.nome, "tipo": m.tipo, "byte": m.byte(), "installato": self.motori.installato(m)})).collect::<Vec<_>>()})))
             }
             "modello_installa" => {
                 let m = self.modello(s(&r, "id"))?;
@@ -589,6 +601,14 @@ impl Cervello {
             }
             "modello_rimuovi" => {
                 let m = self.modello(s(&r, "id"))?;
+                if m.remoto.is_some() {
+                    ensure!(chi.capo(), "operazione riservata al proprietario");
+                    let v: Vec<Modello> = self.remoti().into_iter().filter(|x| x.id != m.id).collect();
+                    self.db.imposta("modelli_rete", &serde_json::to_string(&v)?)?;
+                    let _ = std::fs::remove_file(self.op.dir.join(format!("{}.segreto", m.id)));
+                    self.annota(chi, &format!("tolto il modello in rete {}", m.nome));
+                    return ok();
+                }
                 if self.motori.modello_acceso() == m.id { self.motori.spegni().await; }
                 let d = self.motori.dir_modello(&m.id);
                 if d.exists() { tokio::fs::remove_dir_all(d).await?; }
@@ -617,7 +637,7 @@ impl Cervello {
                 let byte: u64 = file.iter().map(|f| f.byte).sum();
                 let m = Modello { id: id.clone(), tipo: tipo.into(), nome: nome.into(), descrizione: "Aggiunto da te".into(), ram_gb: byte * 13 / 10 / 1_000_000_000 + 2, contesto: r["contesto"].as_u64().unwrap_or(16384).clamp(2048, 262144),
                     licenza: "da verificare nella pagina del modello".into(), argomenti: if tipo == "testo" { vec![] } else { vec!["--cfg-scale".into(), format!("{}", r["cfg"].as_f64().unwrap_or(1.0)), "--steps".into(), format!("{}", r["passi"].as_u64().unwrap_or(8).clamp(1, 100))] },
-                    riferimenti: r["riferimenti"] == true, adatto_a: r["adatto_a"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).filter(|x| COMPITI.contains(x)).map(String::from).collect(), file };
+                    riferimenti: r["riferimenti"] == true, adatto_a: r["adatto_a"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).filter(|x| COMPITI.contains(x)).map(String::from).collect(), file, remoto: None };
                 let mut x: Vec<Modello> = self.db.impostazione("modelli_extra").and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
                 x.retain(|y| y.id != id);
                 x.push(m);
@@ -764,6 +784,34 @@ impl Cervello {
                 }
                 self.annota(chi, "modificate le impostazioni");
                 ok()
+            }
+            "modello_rete_elenco" => {
+                let base = indirizzo_rete(obbligo(&r, "indirizzo", 300)?)?;
+                let mut q = self.http.get(format!("{base}/models")).timeout(Duration::from_secs(30));
+                if !s(&r, "chiave").is_empty() { q = q.bearer_auth(s(&r, "chiave")); }
+                let x = q.send().await.map_err(|_| anyhow!("il servizio non risponde: controlla indirizzo e connessione"))?;
+                ensure!(x.status().is_success(), "{}", errore_rete(x.status().as_u16(), ""));
+                let v = automatico::ordina_remoti(&x.json().await.context("il servizio non ha dato un elenco di modelli")?);
+                ensure!(!v.is_empty(), "il servizio non offre modelli di testo");
+                Ok(Esito::Uno(json!({"modelli": v.iter().take(400).map(|x| json!({"id": x.0, "contesto": x.1})).collect::<Vec<_>>()})))
+            }
+            "modello_rete_salva" => {
+                let (base, modello) = (indirizzo_rete(obbligo(&r, "indirizzo", 300)?)?, obbligo(&r, "modello", 200)?.to_string());
+                let nome = if s(&r, "nome").is_empty() { modello.rsplit('/').next().unwrap_or(&modello).to_string() } else { s(&r, "nome").chars().take(80).collect() };
+                let host = reqwest::Url::parse(&base)?.host_str().unwrap_or("").to_string();
+                let id = format!("rete-{}", casuale(6));
+                let mut v = self.remoti();
+                // Stesso servizio e stesso modello: si sostituisce, senza doppioni.
+                for x in v.iter().filter(|x| x.remoto.as_ref().is_some_and(|y| y.base == base && y.modello == modello)) { let _ = std::fs::remove_file(self.op.dir.join(format!("{}.segreto", x.id))); }
+                v.retain(|x| !x.remoto.as_ref().is_some_and(|y| y.base == base && y.modello == modello));
+                v.insert(0, Modello { id: id.clone(), tipo: "testo".into(), nome: nome.clone(), descrizione: format!("Servizio in rete: {host}. Quello che scrivi viene inviato lì."), ram_gb: 0, contesto: r["contesto"].as_u64().unwrap_or(32768).clamp(8192, 65536),
+                    licenza: "condizioni del servizio".into(), argomenti: vec![], riferimenti: false, adatto_a: COMPITI.iter().filter(|c| Self::tipo_di(c) == "testo").map(|c| c.to_string()).collect(), file: vec![], remoto: Some(Remoto { base, modello }) });
+                if !s(&r, "chiave").is_empty() { segreti::salva(&self.op.dir.join(format!("{id}.segreto")), s(&r, "chiave").as_bytes())?; }
+                self.db.imposta("modelli_rete", &serde_json::to_string(&v)?)?;
+                // Gli altri utenti non consumano la chiave del proprietario finché lui non lo permette.
+                self.db.fai("INSERT OR IGNORE INTO disabilitati VALUES(?)", &[&id])?;
+                self.annota(chi, &format!("aggiunto il modello in rete {nome}"));
+                Ok(Esito::Uno(json!({"id": id})))
             }
             "segreto_salva" => {
                 let k = s(&r, "quale");
@@ -927,10 +975,12 @@ impl Cervello {
         for f in &rif { self.file_di(chi, f)?; }
         let mut compito = s(r, "compito").to_string();
         let mut automatico = None;
-        if compito == "auto" && prog.is_none() && rif.is_empty() && !self.op.telefono {
+        let in_rete = Self::vuole_rete(s(r, "modello"));
+        if in_rete { self.scegli("chat", s(r, "modello"), chi)?; } // prima di creare progetti
+        if compito == "auto" && prog.is_none() && rif.is_empty() && (!self.op.telefono || in_rete) {
             match automatico::progetto(&testo) {
                 // Una mesh da un testo: immagine e poi 3D se i modelli ci sono, altrimenti uno script per Blender.
-                Some("3d") if self.scegli("3d", "", chi).is_ok() && self.scegli("immagine", "", chi).is_ok() => compito = "3d".into(),
+                Some("3d") if !in_rete && self.scegli("3d", "", chi).is_ok() && self.scegli("immagine", "", chi).is_ok() => compito = "3d".into(),
                 Some(t) => prog = Some(self.progetto_automatico(chi, if t == "3d" { "blender" } else { t }, &testo)?),
                 None => {}
             }
@@ -998,6 +1048,7 @@ impl Cervello {
 
     /// Crea da solo il progetto adatto alla richiesta. Se serve un programma del PC non utilizzabile, ripiega su ciò che funziona ovunque.
     fn progetto_automatico(&self, chi: &Chi, tipo: &str, testo: &str) -> Result<Value> {
+        let tipo = if self.op.telefono { automatico::progetto_telefono(tipo) } else { tipo };
         let tipo = if tipo == "ottica" && !(self.officina() && chi.capo()) { "scienza" } else { tipo };
         let (id, nome) = (casuale(8), automatico::nome_progetto(testo));
         self.db.fai("INSERT INTO progetti(id,utente,nome,tipo,creato) VALUES(?,?,?,?,?)", &[&id, &chi.id, &nome, &tipo, &adesso()])?;
@@ -1009,11 +1060,13 @@ impl Cervello {
     #[allow(clippy::too_many_arguments)]
     async fn lavora(self: &Arc<Self>, chi: &Chi, r: &Value, conv: &str, testo: &str, compito: &str, m: &Modello, prog: Option<&Value>, rif: &[String], v: &Arc<Vivo>) -> Result<()> {
         let prio = if chi.capo() { 10 } else if chi.admin() { 5 } else { 0 } - if m.tipo == "testo" { 0 } else { 2 };
-        let (seq, mut rx) = self.coda.prendi(prio, &m.id, if m.tipo == "testo" { 2 } else { 1 });
+        let (seq, mut rx) = if m.remoto.is_some() { (0, tokio::sync::oneshot::channel().1) } else { self.coda.prendi(prio, &m.id, if m.tipo == "testo" { 2 } else { 1 }) };
         let mut ultima = 0;
         let _permesso = loop {
+            // Un modello in rete non occupa questo dispositivo: non fa la fila.
+            if m.remoto.is_some() { break None }
             tokio::select! {
-                p = &mut rx => break p.map_err(|_| anyhow!("coda chiusa"))?,
+                p = &mut rx => break Some(p.map_err(|_| anyhow!("coda chiusa"))?),
                 _ = v.ferma.notified() => bail!("interrotto"),
                 _ = tokio::time::sleep(Duration::from_millis(if ultima == 0 { 30 } else { 1000 })) => {
                     let n = self.coda.posizione(seq);
@@ -1029,18 +1082,23 @@ impl Cervello {
             }
             return self.crea(chi, r, conv, testo, compito, m, rif, v).await.map(|_| ());
         }
-        v.di(json!({"stato": if self.motori.modello_acceso() == m.id { "preparo la risposta" } else { "accendo il modello" }}));
-        let (base, chiave) = tokio::select! {
-            x = self.motori.accendi(m) => x?,
-            _ = v.ferma.notified() => { self.motori.spegni().await; bail!("interrotto") }
+        v.di(json!({"stato": if m.remoto.is_some() || self.motori.modello_acceso() == m.id { "preparo la risposta" } else { "accendo il modello" }}));
+        let mut motore = if m.remoto.is_some() { self.motore_remoto(m)? } else {
+            let (b, chiave) = tokio::select! {
+                x = self.motori.accendi(m) => x?,
+                _ = v.ferma.notified() => { self.motori.spegni().await; bail!("interrotto") }
+            };
+            Motore { base: format!("{b}/v1"), chiave, remoto: None }
         };
+        // Sul telefono con un modello locale nulla deve uscire dal dispositivo.
+        let chiuso = self.op.telefono && m.remoto.is_none();
 
         // Le regole non bastano a capire cosa costruire: lo dice il modello, con risposta obbligata tra poche parole.
         let nuovo;
         let mut prog = prog;
-        if prog.is_none() && s(r, "compito") == "auto" && rif.is_empty() && !self.op.telefono && automatico::incerto(testo) {
+        if prog.is_none() && s(r, "compito") == "auto" && rif.is_empty() && !chiuso && automatico::incerto(testo) {
             let g = format!("root ::= {}", automatico::SCELTE.iter().map(|x| format!("\"{x}\"")).collect::<Vec<_>>().join(" | "));
-            let t = self.breve(&base, &chiave, automatico::CHIEDI_TIPO, testo, Some(&g)).await.unwrap_or_default();
+            let t = self.breve(&motore, automatico::CHIEDI_TIPO, testo, Some(&g)).await.unwrap_or_default();
             if t != "chat" && automatico::SCELTE.contains(&t.as_str()) {
                 nuovo = self.progetto_automatico(chi, &t, testo)?;
                 self.db.fai("UPDATE conversazioni SET progetto=? WHERE id=?", &[&s(&nuovo, "id"), &conv])?;
@@ -1050,7 +1108,7 @@ impl Cervello {
         }
 
         // Istruzioni, documenti, ricerca.
-        let mut sis = String::from("Sei Nostra, un assistente AI privato che gira sui dispositivi dell'utente. Rispondi nella lingua dell'utente, con precisione e senza inventare: se non sai qualcosa, dillo. Per medicina, diritto e denaro indica i limiti della risposta e quando serve un professionista. Per le formule usa LaTeX tra $ e $$.");
+        let mut sis = String::from("Sei Nostra, un assistente AI personale. Rispondi nella lingua dell'utente, con precisione e senza inventare: se non sai qualcosa, dillo. Per medicina, diritto e denaro indica i limiti della risposta e quando serve un professionista. Per le formule usa LaTeX tra $ e $$.");
         sis += &format!(" Oggi è il {}.", data(adesso()));
         let mut elenco: Vec<Value> = vec![];
         let mut solo = false;
@@ -1071,7 +1129,18 @@ impl Cervello {
         } else if compito == "scienza" {
             sis += " Spiega le ipotesi, le equazioni e le unità di misura (SI). Non fare a mente calcoli lunghi: proponi un progetto di tipo Scienza, che esegue davvero il calcolo.";
         }
-        for u in if solo || self.op.telefono { vec![] } else { automatico::indirizzi(testo) } {
+        const RETI: [&str; 3] = ["web", "paper", "notizie"];
+        // Un DOI: si cerca la copia gratuita e legale e si legge quella.
+        let doi = automatico::doi(testo).filter(|_| !solo && s(r, "cerca") != "no" && (!chiuso || RETI.contains(&s(r, "cerca"))));
+        if let Some(d) = &doi {
+            v.di(json!({"stato": "cerco una versione gratuita dell'articolo"}));
+            match fonti::da_doi(&self.http, d).await {
+                Ok(mut x) => { let t: String = s(&x, "testo").chars().take(m.contesto as usize / 2).collect(); x["testo"] = t.into(); elenco.push(x) }
+                Err(e) => v.di(json!({"avviso": format!("DOI {d}: {e}")})),
+            }
+        }
+        for u in if solo || chiuso { vec![] } else { automatico::indirizzi(testo) } {
+            if doi.as_ref().is_some_and(|d| u.contains(d.as_str())) { continue }
             v.di(json!({"stato": "leggo la pagina indicata"}));
             match fonti::pagina(&u).await {
                 Ok(mut x) => { let t: String = s(&x, "testo").chars().take(m.contesto as usize / 2).collect(); x["testo"] = t.into(); elenco.push(x) }
@@ -1080,18 +1149,17 @@ impl Cervello {
         }
         // In automatico si cerca solo quando serve; sul telefono mai, perché lì nulla deve uscire dal dispositivo.
         let auto = s(r, "cerca") == "auto";
-        let rete = if !auto { s(r, "cerca") } else if self.op.telefono || !elenco.is_empty() || prog.is_some_and(|p| s(p, "tipo") != "chat") { "" } else { automatico::ricerca(testo) };
-        const RETI: [&str; 3] = ["web", "paper", "notizie"];
-        if RETI.contains(&rete) && !solo {
+        let rete = if !auto { s(r, "cerca") } else if chiuso || !elenco.is_empty() || prog.is_some_and(|p| s(p, "tipo") != "chat") { "" } else { automatico::ricerca(testo) };
+        if RETI.contains(&rete) && !solo && doi.is_none() {
             v.di(json!({"stato": match rete { "paper" => "cerco tra gli articoli scientifici", "notizie" => "cerco le notizie", _ => "cerco in rete" }}));
-            let q = self.breve(&base, &chiave, "Convert the user's request into 3 to 7 English search keywords. Reply with the keywords only, separated by spaces, no punctuation.", testo, None).await.unwrap_or_default();
+            let q = self.breve(&motore, "Convert the user's request into 3 to 7 English search keywords. Reply with the keywords only, separated by spaces, no punctuation.", testo, None).await.unwrap_or_default();
             let q: String = q.lines().last().unwrap_or("").chars().filter(|c| c.is_alphanumeric() || " -".contains(*c)).take(150).collect();
             let q = if q.trim().is_empty() { testo.chars().take(150).collect() } else { q };
             let orig: String = testo.chars().take(200).collect();
             let (mut f, mute) = fonti::in_rete(&self.http, rete, &orig, q.trim(), self.db.impostazione("searxng")).await;
             if f.is_empty() { v.di(json!({"avviso": format!("Nessun risultato in rete{}", if mute.is_empty() { String::new() } else { format!(" (non rispondono: {})", mute.join(", ")) })})); }
             // Senza scheda grafica molte fonti rallenterebbero ogni domanda.
-            if auto && video_gb() < 6 {
+            if auto && m.remoto.is_none() && video_gb() < 6 {
                 f.truncate(if rete == "notizie" { 5 } else { 3 });
                 for x in f.iter_mut() { x["testo"] = s(x, "testo").chars().take(700).collect::<String>().into(); }
             }
@@ -1103,7 +1171,7 @@ impl Cervello {
             let f: Vec<Value> = elenco.iter().enumerate().map(|(i, x)| json!({"n": i + 1, "titolo": x["titolo"], "url": x["url"], "origine": x["origine"]})).collect();
             self.db.fai("UPDATE messaggi SET fonti=? WHERE conv=? AND stato='in_corso'", &[&json!(f).to_string(), &conv])?;
             v.di(json!({"fonti": f}));
-        } else if RETI.contains(&rete) {
+        } else if RETI.contains(&rete) || doi.is_some() {
             sis += "\n\nLa ricerca non ha dato risultati: dillo all'utente e non citare articoli a memoria.";
         }
         if solo { sis += "\n\nRispondi SOLO con le informazioni presenti nelle fonti. Se la domanda è breve o generica, riporta ciò che le fonti dicono su quell'argomento. Se la risposta non c'è, scrivi esattamente \"Non trovo questa informazione nei documenti.\" e niente altro."; }
@@ -1123,18 +1191,40 @@ impl Cervello {
         storia.reverse();
         while storia.get(1).is_some_and(|x| x["role"] == "assistant") { storia.remove(1); }
 
-        let ragiona = r["ragiona"] == true || (r["ragiona"] == "auto" && automatico::ragiona(testo) && video_gb() >= 6);
+        let ragiona = r["ragiona"] == true || (r["ragiona"] == "auto" && automatico::ragiona(testo) && video_gb() >= 6 && m.remoto.is_none());
         v.di(json!({"stato": "leggo la richiesta"}));
-        let corpo = json!({"messages": storia, "stream": true, "temperature": if solo { 0.0 } else if elenco.is_empty() && ["chat", "immagine"].contains(&compito) { 0.7 } else { 0.2 }, "chat_template_kwargs": {"enable_thinking": ragiona}, "cache_prompt": true});
-        let ris = tokio::select! {
-            x = self.http.post(format!("{base}/v1/chat/completions")).bearer_auth(&chiave).json(&corpo).send() => x?,
-            _ = v.ferma.notified() => bail!("interrotto"),
-        };
-        if !ris.status().is_success() {
-            let t = ris.text().await.unwrap_or_default();
+        let temperatura = if solo { 0.0 } else if elenco.is_empty() && ["chat", "immagine"].contains(&compito) { 0.7 } else { 0.2 };
+        // Se un servizio in rete ha finito le richieste gratuite, si passa al successivo tra quelli aggiunti.
+        let mut altri: Vec<Modello> = if m.remoto.is_some() && s(r, "modello") == "@rete" { let sp = self.spenti(); self.remoti().into_iter().filter(|x| x.id != m.id && (chi.admin() || !sp.contains(&x.id))).rev().collect() } else { vec![] };
+        let mut con_temperatura = true;
+        let ris = loop {
+            let mut corpo = json!({"messages": storia, "stream": true});
+            if con_temperatura { corpo["temperature"] = json!(temperatura); }
+            match &motore.remoto {
+                Some(x) => corpo["model"] = x.as_str().into(),
+                // Opzioni che capisce solo il motore locale.
+                None => { corpo["chat_template_kwargs"] = json!({"enable_thinking": ragiona}); corpo["cache_prompt"] = true.into(); }
+            }
+            let ris = tokio::select! {
+                x = motore.chiedi(&self.http).json(&corpo).send() => x,
+                _ = v.ferma.notified() => bail!("interrotto"),
+            };
+            let (stato, t) = match ris {
+                Ok(x) if x.status().is_success() => break x,
+                Ok(x) => (x.status().as_u16(), x.text().await.unwrap_or_default()),
+                Err(e) if motore.remoto.is_none() => return Err(e.into()),
+                Err(_) => (0, String::new()),
+            };
             let e: Value = serde_json::from_str(&t).unwrap_or(Value::Null);
-            bail!("il modello ha risposto con un errore: {}", e["error"]["message"].as_str().unwrap_or("sconosciuto"));
-        }
+            let e = e["error"]["message"].as_str().or(e[0]["error"]["message"].as_str()).unwrap_or("");
+            if motore.remoto.is_none() { bail!("il modello ha risposto con un errore: {}", if e.is_empty() { "sconosciuto" } else { e }) }
+            if stato == 400 && con_temperatura && e.contains("temperature") { con_temperatura = false; continue }
+            let Some(n) = altri.pop().filter(|_| stato != 400) else { bail!("{}", errore_rete(stato, e)) };
+            v.di(json!({"avviso": format!("{}: rispondo con {}", errore_rete(stato, ""), n.nome)}));
+            motore = self.motore_remoto(&n)?;
+            con_temperatura = true;
+            self.db.fai("UPDATE messaggi SET modello=? WHERE conv=? AND stato='in_corso'", &[&n.nome, &conv])?;
+        };
         let mut st = ris.bytes_stream();
         let mut buf: Vec<u8> = vec![];
         let mut pensa = false;
@@ -1143,6 +1233,7 @@ impl Cervello {
             let b = tokio::select! {
                 x = st.next() => match x { Some(b) => b.context("il motore si è interrotto")?, None => break },
                 _ = v.ferma.notified() => bail!("interrotto"),
+                _ = tokio::time::sleep(Duration::from_secs(180)), if m.remoto.is_some() => bail!("il servizio in rete non risponde più"),
             };
             buf.extend_from_slice(&b);
             while let Some(i) = buf.iter().position(|c| *c == b'\n') {
@@ -1181,12 +1272,22 @@ impl Cervello {
     }
 
     /// Risposta breve e non mostrata (per esempio le parole chiave di una ricerca).
-    async fn breve(&self, base: &str, chiave: &str, sis: &str, testo: &str, grammatica: Option<&str>) -> Result<String> {
+    async fn breve(&self, motore: &Motore, sis: &str, testo: &str, grammatica: Option<&str>) -> Result<String> {
         let t: String = testo.chars().take(2000).collect();
-        let mut c = json!({"messages": [{"role": "system", "content": sis}, {"role": "user", "content": t}], "max_tokens": 60, "temperature": 0, "chat_template_kwargs": {"enable_thinking": false}});
-        if let Some(g) = grammatica { c["grammar"] = g.into(); }
-        let v: Value = self.http.post(format!("{base}/v1/chat/completions")).bearer_auth(chiave).json(&c).timeout(Duration::from_secs(90)).send().await?.error_for_status()?.json().await?;
+        let mut c = json!({"messages": [{"role": "system", "content": sis}, {"role": "user", "content": t}]});
+        // I modelli in rete spesso ragionano prima di rispondere: 60 parole non basterebbero.
+        if let Some(x) = &motore.remoto { c["model"] = x.as_str().into(); } else {
+            c["max_tokens"] = 60.into(); c["temperature"] = 0.into(); c["chat_template_kwargs"] = json!({"enable_thinking": false});
+        }
+        if motore.remoto.is_some() {} else if let Some(g) = grammatica { c["grammar"] = g.into(); }
+        let v: Value = motore.chiedi(&self.http).json(&c).timeout(Duration::from_secs(90)).send().await?.error_for_status()?.json().await?;
         Ok(v["choices"][0]["message"]["content"].as_str().unwrap_or("").trim().to_string())
+    }
+
+    fn motore_remoto(&self, m: &Modello) -> Result<Motore> {
+        let x = m.remoto.as_ref().context("non è un modello in rete")?;
+        let chiave = segreti::leggi(&self.op.dir.join(format!("{}.segreto", m.id))).ok().and_then(|b| String::from_utf8(b).ok()).unwrap_or_default();
+        Ok(Motore { base: x.base.clone(), chiave, remoto: Some(x.modello.clone()) })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1287,6 +1388,36 @@ pub fn data(t: i64) -> String {
     format!("{d}/{m}/{}", yoe + era * 400 + i64::from(m <= 2))
 }
 
+/// Dove mandare le richieste di testo: il motore locale o un servizio in rete.
+struct Motore { base: String, chiave: String, remoto: Option<String> }
+impl Motore {
+    fn chiedi(&self, h: &reqwest::Client) -> reqwest::RequestBuilder {
+        let r = h.post(format!("{}/chat/completions", self.base));
+        if self.chiave.is_empty() { r } else { r.bearer_auth(&self.chiave) }
+    }
+}
+/// La chiave viaggia solo cifrata: http è ammesso soltanto verso la propria rete.
+fn indirizzo_rete(t: &str) -> Result<String> {
+    let t = t.trim().trim_end_matches('/').trim_end_matches("/chat/completions");
+    let u = reqwest::Url::parse(t).map_err(|_| anyhow!("indirizzo non valido"))?;
+    let h = u.host_str().unwrap_or("").trim_matches(['[', ']']);
+    let casa = h == "localhost" || h.parse::<std::net::Ipv4Addr>().is_ok_and(|i| i.is_private() || i.is_loopback());
+    ensure!(u.scheme() == "https" || (u.scheme() == "http" && casa), "l'indirizzo deve iniziare con https://");
+    ensure!(u.username().is_empty() && u.password().is_none() && u.query().is_none(), "scrivi la chiave nel suo campo, non nell'indirizzo");
+    Ok(t.to_string())
+}
+fn errore_rete(stato: u16, dettaglio: &str) -> String {
+    let t = match stato {
+        0 => "il servizio in rete non risponde: controlla la connessione",
+        401 | 403 => "il servizio in rete non accetta la chiave",
+        402 => "il servizio in rete chiede un pagamento per questo modello",
+        404 => "il servizio in rete non offre più questo modello",
+        413 => "il testo è troppo lungo per questo servizio",
+        429 => "limite di richieste del servizio in rete raggiunto",
+        _ => "il servizio in rete ha dato un errore",
+    };
+    if dettaglio.is_empty() { t.into() } else { format!("{t} ({})", dettaglio.chars().take(200).collect::<String>()) }
+}
 fn ram_totale() -> u64 {
     static R: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *R.get_or_init(|| {

@@ -46,7 +46,17 @@ pub struct Modello {
     pub riferimenti: bool,
     #[serde(default)]
     pub adatto_a: Vec<String>,
+    #[serde(default)]
     pub file: Vec<FileCat>,
+    /// Presente se il modello gira su un servizio in rete e non su questo dispositivo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remoto: Option<Remoto>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Remoto {
+    /// Indirizzo compatibile OpenAI, senza la parte /chat/completions.
+    pub base: String,
+    pub modello: String,
 }
 fn testo() -> String {
     "testo".into()
@@ -132,6 +142,7 @@ impl Motori {
         self.dir.join("modelli").join(id)
     }
     pub fn installato(&self, m: &Modello) -> bool {
+        if m.remoto.is_some() { return true }
         let d = self.dir_modello(&m.id);
         m.file.iter().all(|f| std::fs::metadata(d.join(&f.nome)).map(|x| x.len() == f.byte).unwrap_or(false))
     }

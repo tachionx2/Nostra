@@ -21,6 +21,7 @@ jobs:
       - run: cargo build --release -p nostra-server
       - run: python3 scripts/prova_reale.py target/release/Nostra
       - run: python3 scripts/prova_interfaccia.py target/release/Nostra
+      - run: python3 scripts/prova_rete.py target/release/Nostra
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: foto-interfaccia, path: foto, if-no-files-found: ignore }

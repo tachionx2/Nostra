@@ -77,6 +77,47 @@ pub fn ragiona(testo: &str) -> bool {
     re!(DIFFICILE, r"\b(dimostra\w*|ottimizza\w*|passo (dopo|per) passo|risolvi|analizza a fondo|ragiona\w*|confronta\w* .* e |teorema|deriva l'equazione|prove that)\b");
     DIFFICILE.is_match(&testo.to_lowercase())
 }
+/// Il DOI di un articolo citato nella richiesta.
+pub fn doi(testo: &str) -> Option<String> {
+    re!(DOI, r#"\b10\.\d{4,9}/[^\s"<>\[\]]+"#);
+    let d = DOI.find(testo)?.as_str().trim_end_matches(['.', ',', ';', ':', '?', '!', '\'', '»']);
+    // Una parentesi finale fa parte del DOI solo se è stata aperta dentro il DOI.
+    Some(if d.ends_with(')') && d.matches('(').count() < d.matches(')').count() { &d[..d.len() - 1] } else { d }.to_string())
+}
+/// Sul telefono si creano solo i progetti che il telefono sa provare da solo.
+pub fn progetto_telefono(tipo: &str) -> &'static str {
+    match tipo { "web" => "web", "scienza" | "ottica" => "scienza", "cad" | "freecad" | "blender" | "3d" => "cad", _ => "codice" }
+}
+/// Modello migliore per il telefono: deve lasciare spazio ad Android, che ne usa più di metà.
+pub fn adatto_al_telefono(m: &Modello, ram: u64) -> bool { m.byte() / 1_000_000 <= ram * 300 }
+/// Modelli tra cui scegliere su un telefono: (modello, giudizio). Il consigliato è il più capace che lascia un buon margine.
+pub fn scelte_telefono(cat: &Catalogo, ram: u64) -> Vec<(Modello, &'static str)> {
+    let mut v: Vec<&Modello> = cat.modelli.iter().filter(|m| m.tipo == "testo" && m.remoto.is_none() && !m.id.starts_with("mio-") && m.byte() / 1_000_000 <= ram * 400).collect();
+    v.sort_by_key(|m| m.byte());
+    let c = v.iter().filter(|m| adatto_al_telefono(m, ram) && m.adatto_a.iter().any(|a| a == "chat")).map(|m| m.byte()).max().unwrap_or(0);
+    v.into_iter().map(|m| (m.clone(), if m.byte() == c { "consigliato" } else if !adatto_al_telefono(m, ram) { "pesante" } else if m.byte() < c { "leggero" } else { "codice" })).collect()
+}
+
+/// Tra i modelli offerti da un servizio in rete: (id, contesto, punteggio), dal più adatto.
+pub fn ordina_remoti(v: &serde_json::Value) -> Vec<(String, u64, i64)> {
+    re!(ALTRO, r"(?i)(embed|whisper|tts|imagen|veo|guard|rerank|aqa|image|audio|live|moderation|dall|speech|orpheus|lyria|robotics|computer-use|transcri|ocr)");
+    re!(TAGLIA, r"(?i)(?:^|[^a-z0-9.])(\d{1,4})b(?:[^a-z0-9]|$)");
+    re!(VERSIONE, r"gemini-(\d+(?:\.\d+)?)");
+    let mut o: Vec<(String, u64, i64)> = v["data"].as_array().or(v["models"].as_array()).into_iter().flatten().filter_map(|x| {
+        let id = x["id"].as_str().or(x["name"].as_str())?;
+        if ALTRO.is_match(id) { return None }
+        let ctx = x["context_length"].as_u64().or(x["context_window"].as_u64()).unwrap_or(32768);
+        let mut p = (ctx / 50_000).min(20) as i64;
+        if id.ends_with(":free") { p += 200 }
+        if let Some(t) = TAGLIA.captures_iter(id).filter_map(|c| c[1].parse::<i64>().ok()).max() { p += (t / 4).min(100) }
+        if let Some(n) = VERSIONE.captures(id).and_then(|c| c[1].parse::<f64>().ok()) { p += (n * 10.0) as i64 }
+        if id.contains("flash") && !id.contains("lite") { p += 60 }
+        if id.contains("preview") || id.contains("exp") { p -= 8 }
+        Some((id.to_string(), ctx, p))
+    }).collect();
+    o.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)));
+    o
+}
 /// Parole da cercare nelle notizie; vuoto = prime pagine.
 pub fn tema_notizie(testo: &str) -> String {
     const VIA: &str = " notizie notizia news ultime ultima ultimi oggi ieri adesso ora attualmente aggiornamenti aggiornate aggiornami dimmi dammi fammi trova cerca quali quale sono sulla sullo sugli sulle sull sul dalla dal della dello delle degli dell del dei nel nella nelle negli come vanno stanno cosa succede successo sta stanno accadendo principali più recenti questa questo settimana mese giorno per con una uno the latest today about che ci ";
@@ -142,6 +183,22 @@ mod prove {
             ("Chi era Enrico Fermi?", "web"), ("Qual è la capitale della Francia?", "web"), ("Ciao, come ti chiami?", ""), ("Scrivi una poesia", ""), ("Qual è il mio nome?", ""), ("Traduci: oggi piove", "")] { assert_eq!(ricerca(t), a, "{t}"); }
         assert_eq!(ricerca(&format!("chi è costui? {}", "parola ".repeat(80))), "");
         assert_eq!(indirizzi("leggi https://arxiv.org/abs/1234.5, e poi (http://a.it/x)"), ["https://arxiv.org/abs/1234.5", "http://a.it/x"]);
+    }
+    #[test]
+    fn doi_telefono_e_remoti() {
+        for (t, a) in [("leggi https://doi.org/10.1126/science.aaf6644.", Some("10.1126/science.aaf6644")), ("riassumi (10.1016/S0140-6736(20)30183-5)", Some("10.1016/S0140-6736(20)30183-5")), ("doi:10.1038/s41565-017-0034-6?", Some("10.1038/s41565-017-0034-6")), ("versione 10.5/2", None)] { assert_eq!(doi(t).as_deref(), a, "{t}"); }
+        let c: Catalogo = serde_json::from_str(include_str!("../catalogo.json")).unwrap();
+        let meglio = |ram| c.modelli.iter().filter(|m| m.tipo == "testo" && adatto_al_telefono(m, ram)).max_by_key(|m| m.byte()).map(|m| m.id.as_str());
+        assert_eq!((meglio(4), meglio(6), meglio(8)), (Some("qwen3.5-0.8b"), Some("qwen3.5-2b"), Some("qwen3.5-2b")));
+        let sc = |ram| scelte_telefono(&c, ram).iter().map(|x| format!("{} {}", x.0.id, x.1)).collect::<Vec<_>>();
+        assert_eq!(sc(6), ["qwen3.5-0.8b leggero", "qwen3.5-2b consigliato"]);
+        assert_eq!(sc(8), ["qwen3.5-0.8b leggero", "qwen3.5-2b consigliato", "qwen3.5-4b pesante"]);
+        assert_eq!(sc(12), ["qwen3.5-0.8b leggero", "qwen3.5-2b leggero", "qwen3.5-4b consigliato", "qwen2.5-coder-7b pesante"]);
+        assert_eq!(sc(16), ["qwen3.5-0.8b leggero", "qwen3.5-2b leggero", "qwen3.5-4b consigliato", "qwen2.5-coder-7b codice", "qwen3.5-9b pesante"]);
+        let o = ordina_remoti(&serde_json::json!({"data": [{"id": "a/x-8b:free"}, {"id": "a/x-70b:free", "context_length": 131072}, {"id": "a/y-400b"}, {"id": "text-embedding-1"}]}));
+        assert_eq!(o.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["a/x-70b:free", "a/x-8b:free", "a/y-400b"]);
+        let o = ordina_remoti(&serde_json::json!({"data": [{"id": "models/gemini-2.5-flash"}, {"id": "models/gemini-3.6-flash"}, {"id": "models/gemini-3.6-flash-lite"}, {"id": "models/gemini-3.6-flash-image"}]}));
+        assert_eq!((o[0].0.as_str(), o.len()), ("models/gemini-3.6-flash", 3));
     }
     #[test]
     fn temi() {

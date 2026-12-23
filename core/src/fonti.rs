@@ -276,7 +276,7 @@ pub async fn pagina(indirizzo: &str) -> Result<Value> {
         }
         let r = r.error_for_status()?;
         let tipo = r.headers().get("content-type").and_then(|x| x.to_str().ok()).unwrap_or("").to_lowercase();
-        let nome = if tipo.contains("pdf") { "x.pdf" } else if tipo.contains("html") { "x.html" } else if tipo.starts_with("text/") || tipo.contains("json") || tipo.contains("xml") { "x.txt" } else { bail!("tipo di file non leggibile") };
+        let nome = if tipo.contains("pdf") { "x.pdf" } else if tipo.contains("html") || tipo.contains("xml") { "x.html" } else if tipo.starts_with("text/") || tipo.contains("json") { "x.txt" } else { bail!("tipo di file non leggibile") };
         let (mut b, mut s) = (vec![], r.bytes_stream());
         while let Some(x) = s.next().await { b.extend_from_slice(&x?); ensure!(b.len() < 20_000_000, "pagina troppo grande"); }
         let titolo = String::from_utf8_lossy(&b[..b.len().min(200_000)]).split_once("<title").and_then(|x| x.1.split_once('>')).and_then(|x| x.1.split_once("</title>")).map(|x| corto(x.0, 200)).filter(|x| !x.is_empty()).unwrap_or(u.to_string());
@@ -286,6 +286,45 @@ pub async fn pagina(indirizzo: &str) -> Result<Value> {
         return Ok(json!({"titolo": titolo, "url": u.to_string(), "origine": "Pagina indicata", "testo": t.chars().take(12000).collect::<String>()}));
     }
     bail!("troppi rinvii")
+}
+
+/// Cerca le copie gratuite e legali di un articolo (preprint, archivi aperti, copie depositate dagli autori) e legge la prima disponibile.
+pub async fn da_doi(h: &reqwest::Client, doi: &str) -> Result<Value> {
+    let d: String = doi.chars().map(|c| match c { '%' => "%25".into(), '#' => "%23".into(), '?' => "%3F".into(), c => c.to_string() }).collect();
+    let (oa, s2, pm) = tokio::join!(
+        async { json_da(h, Url::parse(&format!("https://api.openalex.org/works/doi:{d}"))?).await },
+        async { json_da(h, Url::parse(&format!("https://api.semanticscholar.org/graph/v1/paper/DOI:{d}?fields=title,abstract,year,openAccessPdf,externalIds"))?).await },
+        async { json_da(h, url("https://www.ebi.ac.uk/europepmc/webservices/rest/search", &[("query", &format!("DOI:\"{doi}\"")), ("format", "json"), ("resultType", "core"), ("pageSize", "1")])?).await }
+    );
+    ensure!(oa.is_ok() || s2.is_ok() || pm.is_ok(), "gli archivi non rispondono o il DOI non esiste");
+    let (oa, s2, pm) = (oa.unwrap_or_default(), s2.unwrap_or_default(), pm.map(|v| v["resultList"]["result"][0].clone()).unwrap_or_default());
+    let (titolo, riassunto, copie) = copie_libere(doi, &oa, &s2, &pm);
+    ensure!(!titolo.is_empty() || !copie.is_empty(), "nessun articolo trovato con questo DOI");
+    for u in copie.iter().take(5) {
+        // Le pagine di presentazione sono corte: vale solo un testo vero.
+        if let Ok(p) = pagina(u).await {
+            let t = p["testo"].as_str().unwrap_or("");
+            if t.chars().count() > 6000 { return Ok(json!({"titolo": titolo, "url": u, "origine": "Versione gratuita", "testo": t})) }
+        }
+    }
+    Ok(match copie.first() {
+        Some(u) => json!({"titolo": titolo, "url": u, "origine": "Versione gratuita, da aprire a mano", "testo": format!("Esiste una copia gratuita a questo indirizzo, ma non è stato possibile leggerla in automatico. Riassunto: {riassunto}")}),
+        None => json!({"titolo": titolo, "url": format!("https://doi.org/{doi}"), "origine": "Solo riassunto", "testo": format!("Nessuna versione gratuita trovata: si può chiedere una copia agli autori o caricare il PDF ottenuto da una biblioteca. Riassunto: {riassunto}")}),
+    })
+}
+pub fn copie_libere(doi: &str, oa: &Value, s2: &Value, pm: &Value) -> (String, String, Vec<String>) {
+    let mut v: Vec<String> = vec![];
+    let mut metti = |u: Option<String>| if let Some(u) = u { if u.starts_with("http") && !v.contains(&u) { v.push(u) } };
+    let arxiv = s2["externalIds"]["ArXiv"].as_str().map(String::from).or_else(|| { let d = doi.to_lowercase(); d.strip_prefix("10.48550/arxiv.").map(String::from) });
+    metti(arxiv.map(|a| format!("https://arxiv.org/pdf/{a}")));
+    if pm["isOpenAccess"] == "Y" { metti(pm["pmcid"].as_str().map(|p| format!("https://www.ebi.ac.uk/europepmc/webservices/rest/{p}/fullTextXML"))); }
+    let luoghi: Vec<&Value> = std::iter::once(&oa["best_oa_location"]).chain(oa["locations"].as_array().into_iter().flatten()).filter(|l| l["is_oa"] == true).collect();
+    for l in &luoghi { metti(l["pdf_url"].as_str().map(String::from)); }
+    metti(s2["openAccessPdf"]["url"].as_str().map(String::from));
+    for l in &luoghi { metti(l["landing_page_url"].as_str().map(String::from)); }
+    let titolo = [&oa["display_name"], &s2["title"], &pm["title"]].iter().find_map(|x| x.as_str()).unwrap_or("").to_string();
+    let riassunto = [&s2["abstract"], &pm["abstractText"]].iter().find_map(|x| x.as_str()).unwrap_or("non disponibile");
+    (corto(&titolo, 250), corto(riassunto, 2500), v)
 }
 
 /// Ricerca in rete. `quale`: "web" oppure "paper". Una fonte che non risponde non ferma le altre.
@@ -342,6 +381,15 @@ pub async fn in_rete(h: &reqwest::Client, quale: &str, originale: &str, inglese:
 #[cfg(test)]
 mod prove {
     use super::*;
+    #[test]
+    fn versioni_gratuite() {
+        let oa = json!({"display_name": "T", "best_oa_location": {"is_oa": true, "pdf_url": "https://a.it/x.pdf", "landing_page_url": "https://a.it/x"}, "locations": [{"is_oa": false, "pdf_url": "https://editore.it/chiuso.pdf"}, {"is_oa": true, "pdf_url": "https://a.it/x.pdf"}]});
+        let (t, _, v) = copie_libere("10.1/x", &oa, &json!({"externalIds": {"ArXiv": "1234.5"}}), &json!({"isOpenAccess": "Y", "pmcid": "PMC1"}));
+        assert_eq!(t, "T");
+        assert_eq!(v, ["https://arxiv.org/pdf/1234.5", "https://www.ebi.ac.uk/europepmc/webservices/rest/PMC1/fullTextXML", "https://a.it/x.pdf", "https://a.it/x"]);
+        assert!(copie_libere("10.1/x", &json!({}), &json!({}), &json!({})).2.is_empty());
+        assert_eq!(copie_libere("10.48550/arXiv.1706.03762", &json!({}), &json!({}), &json!({})).2, ["https://arxiv.org/pdf/1706.03762"]);
+    }
     #[test]
     fn rss_e_indirizzi() {
         let v = leggi_rss("<rss><item><title><![CDATA[Uno & due]]></title><link>https://a.it/x?a=1&amp;b=2</link><pubDate>Wed, 23 Dec</pubDate><description>&lt;a href=\"z\"&gt;Testo&lt;/a&gt;</description></item></rss>", "N");

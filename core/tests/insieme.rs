@@ -165,3 +165,70 @@ async fn progetti_documenti_codice() {
     b.c.motori.spegni().await;
     let _ = std::fs::remove_dir_all(b.dir);
 }
+
+/// Servizio in rete finto: /ok risponde, /pieno ha finito le richieste gratuite.
+async fn servizio(visti: Arc<std::sync::Mutex<Vec<String>>>) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let porta = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = l.accept().await {
+            let visti = visti.clone();
+            tokio::spawn(async move {
+                let (mut b, mut x) = (vec![], [0u8; 4096]);
+                loop {
+                    let n = s.read(&mut x).await.unwrap_or(0);
+                    b.extend_from_slice(&x[..n]);
+                    let t = String::from_utf8_lossy(&b).to_string();
+                    if let Some((h, c)) = t.split_once("\r\n\r\n") {
+                        let lung = h.to_lowercase().lines().find_map(|l| l.strip_prefix("content-length: ").and_then(|n| n.trim().parse::<usize>().ok())).unwrap_or(0);
+                        if c.len() >= lung { break }
+                    }
+                    if n == 0 { break }
+                }
+                let t = String::from_utf8_lossy(&b).to_string();
+                visti.lock().unwrap().push(t.clone());
+                let (stato, tipo, c) = if t.starts_with("GET") { ("200 OK", "application/json", r#"{"data":[{"id":"x/piccolo-8b"},{"id":"x/grande-70b:free","context_length":100000}]}"#.to_string()) }
+                    else if t.starts_with("POST /pieno") { ("429 Too Many Requests", "application/json", r#"{"error":{"message":"rate limit"}}"#.into()) }
+                    else { ("200 OK", "text/event-stream", "data: {\"choices\":[{\"delta\":{\"content\":\"Risposta \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"in rete\"}}]}\n\ndata: [DONE]\n\n".into()) };
+                let _ = s.write_all(format!("HTTP/1.1 {stato}\r\ncontent-type: {tipo}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{c}", c.len()).as_bytes()).await;
+            });
+        }
+    });
+    porta
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn modelli_in_rete() {
+    let b = banco();
+    let (c, visti) = (&b.c, Arc::new(std::sync::Mutex::new(vec![])));
+    let p = servizio(visti.clone()).await;
+    let chi = c.proprietario().unwrap();
+    let e = |r: Value| { let (c, chi) = (c.clone(), chi.clone()); async move { match c.esegui(&chi, r).await { Ok(x) => tutto(x).await, Err(e) => vec![json!({"errore": e.to_string()})] } } };
+    // senza servizi il messaggio è chiaro; un indirizzo non cifrato fuori casa è rifiutato
+    assert!(e(json!({"op": "chat_invia", "testo": "Ciao", "modello": "@rete"})).await[0]["errore"].as_str().unwrap().contains("modello in rete"));
+    assert!(e(json!({"op": "modello_rete_elenco", "indirizzo": "http://example.com/v1"})).await[0]["errore"].as_str().unwrap().contains("https"));
+    let ok = format!("http://127.0.0.1:{p}/ok");
+    assert_eq!(e(json!({"op": "modello_rete_elenco", "indirizzo": ok, "chiave": "segreta-1"})).await[0]["modelli"][0]["id"], "x/grande-70b:free");
+    let id = e(json!({"op": "modello_rete_salva", "indirizzo": ok, "chiave": "segreta-1", "modello": "x/grande-70b:free"})).await[0]["id"].as_str().unwrap().to_string();
+    // mai scelto da solo
+    let v = e(json!({"op": "chat_invia", "testo": "Ciao, come stai?", "compito": "auto", "cerca": "auto"})).await;
+    assert_ne!(v[0]["modello"], "grande-70b:free");
+    let prima = visti.lock().unwrap().len();
+    let v = e(json!({"op": "chat_invia", "testo": "Ciao, come stai?", "compito": "auto", "cerca": "auto", "modello": "@rete"})).await;
+    assert_eq!((testo(&v).as_str(), v.last().unwrap()["esito"].as_str()), ("Risposta in rete", Some("ok")));
+    let r = visti.lock().unwrap()[prima].clone();
+    assert!(r.to_lowercase().contains("authorization: bearer segreta-1") && r.contains("x/grande-70b:free"));
+    assert!(!r.contains("chat_template_kwargs") && !r.contains("cache_prompt"), "opzioni locali inviate al servizio");
+    // limite raggiunto: passa da solo al servizio successivo
+    e(json!({"op": "modello_rete_salva", "indirizzo": format!("http://127.0.0.1:{p}/pieno"), "chiave": "segreta-2", "modello": "pieno"})).await;
+    let v = e(json!({"op": "chat_invia", "testo": "Ciao, come stai?", "modello": "@rete", "compito": "auto"})).await;
+    assert!(testo(&v) == "Risposta in rete" && v.iter().any(|x| x["avviso"].as_str().is_some_and(|a| a.contains("limite"))));
+    // la chiave non esce mai dalle operazioni e gli altri utenti non la usano senza permesso
+    assert!(!json!(e(json!({"op": "modelli"})).await).to_string().contains("segreta-"));
+    let altro = nostra_core::Chi { ruolo: "utente".into(), ..chi.clone() };
+    assert!(c.esegui(&altro, json!({"op": "chat_invia", "testo": "Ciao", "modello": id})).await.is_err());
+    assert!(c.esegui(&altro, json!({"op": "chat_invia", "testo": "Ciao", "modello": "@rete"})).await.is_err());
+    assert!(c.esegui(&altro, json!({"op": "modello_rete_salva"})).await.is_err());
+    e(json!({"op": "modello_rimuovi", "id": id})).await;
+    assert!(!b.dir.join(format!("{id}.segreto")).exists());
+}

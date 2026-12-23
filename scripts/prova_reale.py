@@ -40,6 +40,9 @@ try:
     for q in ("Chi era Enrico Fermi?", "Quali sono le notizie di oggi sull'economia?", "Riassumi in una frase https://arxiv.org/abs/1706.03762"):
         t = time.time(); v = api("chat_invia", testo=q, compito="auto", cerca="auto"); f = next((x["fonti"] for x in v if "fonti" in x), [])
         print("AUTO", q, "->", {x["origine"] for x in f}, testo(v)[:350].replace("\n", " "), [x["avviso"] for x in v if "avviso" in x], f"{time.time()-t:.0f} s"); assert f
+    for d, serve in (("10.7717/peerj.4375", True), ("10.48550/arXiv.1706.03762", True), ("10.1126/science.aaf6644", False)):  # il terzo e' a pagamento
+        v = api("chat_invia", testo="Di cosa parla l'articolo con DOI " + d + "?", compito="auto", cerca="auto"); f = next((x["fonti"] for x in v if "fonti" in x), [])
+        print("DOI", d, "->", [(x["origine"], x["url"], x["titolo"][:60]) for x in f], [x["avviso"] for x in v if "avviso" in x], testo(v)[:150].replace("\n", " ")); assert f and (not serve or f[0]["origine"].startswith("Versione gratuita"))
     def fino_al_progetto(q):
         r = urllib.request.urlopen(urllib.request.Request(B + "api", json.dumps({"op": "chat_invia", "testo": q, "compito": "auto", "cerca": "auto"}).encode(), {"x-nostra": G}), timeout=600); c = g = None
         for l in r:

@@ -12,7 +12,8 @@ La tua AI, a casa tua, ovunque sei. Nostra fa girare modelli aperti sul tuo PC W
 - **CAD e 3D**: pezzi parametrici con esportazione STEP, STL, GLB, OBJ; modelli 3D da un'immagine.
 - **Immagini e video** con modelli aperti.
 - **Più persone**: ogni utente ha i propri dati; il proprietario decide modelli, limiti e permessi.
-- **Modello sul telefono**, facoltativo, che funziona anche senza rete.
+- **Quattro modi dal telefono**: PC collegato, modello sul telefono anche senza rete, servizio in rete scelto da te, oppure automatico tra PC e telefono.
+- **Articoli dal DOI**: trova, legge e cita la copia gratuita e legale, se esiste.
 
 ## Installazione
 
