@@ -1,5 +1,5 @@
 //! Chiavi e token a riposo. Su Windows sono cifrati per l'utente corrente (DPAPI);
-//! altrove il file e' leggibile solo dal proprietario.
+//! altrove il file è leggibile solo dal proprietario.
 use anyhow::Result;
 use std::path::Path;
 

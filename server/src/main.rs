@@ -57,7 +57,7 @@ async fn corri(dir: &Path) -> Result<()> {
     let fk = dir.join("identita.chiave");
     let chiave: [u8; 32] = if fk.exists() {
         // Se la chiave non si legge ci si ferma: crearne una nuova scollegherebbe tutti i telefoni.
-        segreti::leggi(&fk).ok().and_then(|k| k.try_into().ok()).context("non riesco a leggere identita.chiave (e' stata copiata da un altro PC?)")?
+        segreti::leggi(&fk).ok().and_then(|k| k.try_into().ok()).context("non riesco a leggere identita.chiave (è stata copiata da un altro PC?)")?
     } else {
         let mut k = [0u8; 32];
         for (i, b) in k.iter_mut().enumerate() { *b = u8::from_str_radix(&casuale(32)[i * 2..i * 2 + 2], 16)?; }
@@ -68,7 +68,7 @@ async fn corri(dir: &Path) -> Result<()> {
     let app = Arc::new(App { c, gettone, porta, fine: Default::default() });
     let r = Router::new().route("/api", post(api)).fallback(get(statico)).layer(axum::extract::DefaultBodyLimit::max(16_000_000)).with_state(app.clone());
     if !in_silenzio { apri_browser(&pagina); }
-    println!("Nostra e' attiva: {pagina}");
+    println!("Nostra è attiva: {pagina}");
     tokio::select! {
         x = axum::serve(ascolto, r) => x?,
         _ = app.fine.notified() => {}

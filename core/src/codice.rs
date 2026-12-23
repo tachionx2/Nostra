@@ -5,10 +5,10 @@ use base64::Engine;
 use serde_json::{json, Value};
 use std::io::Write;
 
-pub const GUIDA: &str = "\nQuesto e' un progetto di programmazione. Quando crei o modifichi un file scrivi SEMPRE una riga `### FILE: percorso/nome.ext` seguita subito da un blocco di codice con il contenuto COMPLETO del file, senza parti omesse. Non riscrivere i file che non cambiano. Dopo i file spiega in poche righe cosa hai fatto e come provarlo. Non inserire mai password, chiavi o token nel codice.";
-pub const GUIDA_WEB: &str = "\nL'app gira in una pagina web isolata: metti tutto in index.html (piu' eventuali file .js e .css accanto), senza librerie da internet. Per i giochi usa canvas o WebGL, comandi a tocco E da tastiera, e adatta la grafica allo schermo del telefono.";
-pub const GUIDA_CAD: &str = "\nQuesto e' un progetto CAD parametrico. Scrivi un solo file `modello.js` che definisce `const defaultParams = {...}` (misure in millimetri, nomi chiari) e `function main(replicad, params)` che restituisce una forma solida. Usa solo l'API di replicad ricevuta come argomento: `const { draw, drawRoundedRectangle, drawCircle, makeCylinder, makeBaseBox } = replicad;` poi `.sketchOnPlane(\"XY\", quota)`, `.extrude(h)`, `.revolve()`, `.cut(altro)`, `.fuse(altro)`, `.fillet(r, e => e.inDirection(\"Z\"))`, `.chamfer(d)`, `.translate(x,y,z)`. `makeCylinder(raggio, altezza, [x,y,z], [0,0,1])`. Non usare import ne' export. Indica sempre le misure principali e le tolleranze da verificare.";
-pub const GUIDA_ANDROID: &str = "\nE' un'app Android in Kotlin gia' configurata (Gradle Kotlin DSL, un modulo `app`, build automatica su GitHub). Modifica soprattutto app/src/main/java/ e app/src/main/res/. Non cambiare i file di Gradle o il flusso di build se non e' indispensabile.";
+pub const GUIDA: &str = "\nQuesto è un progetto di programmazione. Quando crei o modifichi un file scrivi SEMPRE una riga `### FILE: percorso/nome.ext` seguita subito da un blocco di codice con il contenuto COMPLETO del file, senza parti omesse. Non riscrivere i file che non cambiano. Dopo i file spiega in poche righe cosa hai fatto e come provarlo. Non inserire mai password, chiavi o token nel codice.";
+pub const GUIDA_WEB: &str = "\nL'app gira in una pagina web isolata: metti tutto in index.html (più eventuali file .js e .css accanto), senza librerie da internet. Per i giochi usa canvas o WebGL, comandi a tocco E da tastiera, e adatta la grafica allo schermo del telefono.";
+pub const GUIDA_CAD: &str = "\nQuesto è un progetto CAD parametrico. Scrivi un solo file `modello.js` che definisce `const defaultParams = {...}` (misure in millimetri, nomi chiari) e `function main(replicad, params)` che restituisce una forma solida. Usa solo l'API di replicad ricevuta come argomento: `const { draw, drawRoundedRectangle, drawCircle, makeCylinder, makeBaseBox } = replicad;` poi `.sketchOnPlane(\"XY\", quota)`, `.extrude(h)`, `.revolve()`, `.cut(altro)`, `.fuse(altro)`, `.fillet(r, e => e.inDirection(\"Z\"))`, `.chamfer(d)`, `.translate(x,y,z)`. `makeCylinder(raggio, altezza, [x,y,z], [0,0,1])`. Non usare import né export. Indica sempre le misure principali e le tolleranze da verificare.";
+pub const GUIDA_ANDROID: &str = "\nE' un'app Android in Kotlin già configurata (Gradle Kotlin DSL, un modulo `app`, build automatica su GitHub). Modifica soprattutto app/src/main/java/ e app/src/main/res/. Non cambiare i file di Gradle o il flusso di build se non è indispensabile.";
 
 pub fn percorso_valido(p: &str) -> bool {
     !p.is_empty() && p.len() < 200 && !p.starts_with(['/', '\\', '~']) && !p.contains(['\\', ':', '\0', '\n'])
@@ -43,7 +43,7 @@ pub fn estrai(t: &str) -> Vec<(String, String)> {
             corpo += r;
             corpo.push('\n');
         }
-        // un file tagliato a meta' non deve sostituire quello buono
+        // un file tagliato a metà non deve sostituire quello buono
         if chiuso && percorso_valido(&p) {
             out.retain(|x| x.0 != p);
             out.push((p, corpo));
@@ -149,7 +149,7 @@ impl GitHub<'_> {
         }
         let ramo = r["default_branch"].as_str().unwrap_or("main").to_string();
         let (s, rif) = self.api(M::GET, &format!("{base}/git/ref/heads/{ramo}"), None).await?;
-        ensure!(s == 200, "il repository e' vuoto: aggiungi un README su GitHub e riprova");
+        ensure!(s == 200, "il repository è vuoto: aggiungi un README su GitHub e riprova");
         let padre = rif["object"]["sha"].as_str().unwrap_or("").to_string();
         let c = self.ok(M::GET, &format!("{base}/git/commits/{padre}"), None).await?;
         let albero: Vec<Value> = file.iter().map(|(p, t)| json!({"path": p, "mode": "100644", "type": "blob", "content": t})).collect();
@@ -162,7 +162,7 @@ impl GitHub<'_> {
         Ok(json!({"url": r["html_url"], "commit": n["sha"], "repo": r["full_name"]}))
     }
 
-    /// Stato dell'ultima build; se e' fallita riporta la parte utile del registro.
+    /// Stato dell'ultima build; se è fallita riporta la parte utile del registro.
     pub async fn stato(&self, repo: &str) -> Result<Value> {
         use reqwest::Method as M;
         let r = self.ok(M::GET, &format!("/repos/{repo}/actions/runs?per_page=1"), None).await?;

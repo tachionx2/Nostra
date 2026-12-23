@@ -1,0 +1,130 @@
+name: Nostra
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "core/catalogo.avvisi.txt"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nostra-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: python3 scripts/librerie.py && touch web/lib/pyodide/completo
+      - run: pip install numpy playwright && (cd web/py && python3 prova_fisica.py)
+      - run: cargo test --workspace --exclude nostra-jni
+      - run: cargo build --release -p nostra-server
+      - run: python3 scripts/prova_reale.py target/release/Nostra
+      - run: python3 scripts/prova_interfaccia.py target/release/Nostra
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: foto-interfaccia, path: foto, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: server-linux, path: target/release/Nostra }
+      - uses: actions/upload-artifact@v4
+        with: { name: librerie, path: web/lib }
+
+  windows:
+    needs: prove
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with: { name: librerie, path: web/lib }
+      - run: pip install pillow
+      - run: python scripts/icona.py server/nostra.ico
+      - run: cargo build --release -p nostra-server
+        env: { RUSTFLAGS: "-C target-feature=+crt-static" }
+      - run: python scripts/prova_reale.py target/release/Nostra.exe
+        env: { PYTHONUTF8: "1" }
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: target/release/Nostra.exe }
+
+  android:
+    needs: prove
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with: { name: librerie, path: web/lib }
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-ndk }
+      - name: Parte in Rust
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}" RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+          cargo ndk --platform 28 -t arm64-v8a -t x86_64 -o android/app/src/main/jniLibs build --release -p nostra-jni
+      - run: python3 scripts/motore_android.py android/app/src/main/jniLibs/arm64-v8a
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+      - name: APK per il telefono simulato
+        working-directory: android
+        run: gradle --no-daemon assembleRelease && mkdir -p ../apk ../simulato && cp app/build/outputs/apk/release/app-release.apk ../simulato/nostra.apk
+      - name: APK per i telefoni
+        working-directory: android
+        env:
+          FIRMA_BASE64: ${{ secrets.FIRMA_BASE64 }}
+          FIRMA_PASSWORD: ${{ secrets.FIRMA_PASSWORD }}
+        run: |
+          rm -rf app/src/main/jniLibs/x86_64; NOME=Nostra-prova.apk
+          if [ -n "$FIRMA_BASE64" ]; then
+            export FIRMA_FILE="$RUNNER_TEMP/firma.p12"; NOME=Nostra.apk
+            trap 'rm -f "$FIRMA_FILE"' EXIT
+            printf %s "$FIRMA_BASE64" | base64 -d > "$FIRMA_FILE"
+          fi
+          gradle --no-daemon assembleRelease && cp app/build/outputs/apk/release/app-release.apk ../apk/$NOME
+          "$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/apksigner" verify ../apk/$NOME
+          ls -la ../apk; unzip -l ../apk/$NOME | grep "\.so"
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: apk }
+      - uses: actions/download-artifact@v4
+        with: { name: server-linux, path: server-linux }
+      - name: Accelerazione del telefono simulato
+        run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Server con un modello vero
+        run: |
+          pip install websocket-client; chmod +x server-linux/Nostra; export NOSTRA_DIR="$RUNNER_TEMP/nd" NOSTRA_SENZA_BROWSER=1; mkdir -p "$NOSTRA_DIR"
+          echo "NOSTRA_DIR=$NOSTRA_DIR" >> "$GITHUB_ENV"
+          nohup server-linux/Nostra > /dev/null 2>&1 & sleep 5
+          python3 - <<'P'
+          import json, os, time, urllib.request
+          G = open(os.environ["NOSTRA_DIR"] + "/gettone").read()
+          def api(op, **k): return json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:47801/api", json.dumps({"op": op, **k}).encode(), {"x-nostra": G})).readline())
+          M = "qwen3.5-0.8b"; api("modello_installa", id=M)
+          while True:
+              x = next(x for x in api("modelli")["modelli"] if x["id"] == M)
+              if x["installato"] and not x["scarico"]: break
+              time.sleep(2)
+          P
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash scripts/prova_android.sh simulato/nostra.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: foto-android, path: foto, if-no-files-found: ignore }
+
+  pubblica:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: file }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir u; cp file/windows/Nostra.exe file/apk/Nostra*.apk u/; (cd u && sha256sum * > impronte.txt)
+          gh release create "v0.1.${{ github.run_number }}" u/* --target "$GITHUB_SHA" --title "Nostra 0.1.${{ github.run_number }}" --notes-file NOTE.md

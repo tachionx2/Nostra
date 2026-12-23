@@ -1,5 +1,5 @@
-//! Coda della scheda grafica: piu' richieste sullo stesso modello insieme,
-//! un solo modello pesante alla volta, precedenza a chi ha priorita' maggiore.
+//! Coda della scheda grafica: più richieste sullo stesso modello insieme,
+//! un solo modello pesante alla volta, precedenza a chi ha priorità maggiore.
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
 

@@ -133,7 +133,7 @@ impl Cervello {
         Ok(p)
     }
 
-    // ---------- identita' ----------
+    // ---------- identità ----------
     pub fn proprietario(&self) -> Result<Chi> {
         let u = self.db.riga("SELECT * FROM utenti WHERE ruolo='proprietario'", &[])?.ok_or_else(|| anyhow!("manca il proprietario"))?;
         Ok(Chi { id: s(&u, "id").into(), nome: s(&u, "nome").into(), ruolo: "proprietario".into(), dispositivo: None, energia: true })
@@ -191,7 +191,7 @@ impl Cervello {
             _ => "testo",
         }
     }
-    /// Il modello migliore per un compito: scelta dell'amministratore, poi il piu' adatto tra gli installati.
+    /// Il modello migliore per un compito: scelta dell'amministratore, poi il più adatto tra gli installati.
     pub fn scegli(&self, compito: &str, richiesto: &str, chi: &Chi) -> Result<Modello> {
         let spenti = self.spenti();
         let c = self.catalogo();
@@ -200,8 +200,8 @@ impl Cervello {
         if !richiesto.is_empty() {
             let m = c.modelli.iter().find(|m| m.id == richiesto).ok_or_else(|| anyhow!("modello sconosciuto"))?;
             if m.tipo == tipo {
-                ensure!(chi.admin() || !spenti.contains(&m.id), "questo modello non e' disponibile per te");
-                ensure!(self.motori.installato(m), "il modello {} non e' installato", m.nome);
+                ensure!(chi.admin() || !spenti.contains(&m.id), "questo modello non è disponibile per te");
+                ensure!(self.motori.installato(m), "il modello {} non è installato", m.nome);
                 return Ok(m.clone());
             }
         }
@@ -213,7 +213,7 @@ impl Cervello {
             .max_by_key(|m| (m.adatto_a.iter().any(|a| a == compito || (compito == "scienza" && a == "ricerca")), m.ram_gb <= ram + 1, m.ram_gb))
             .cloned()
             .ok_or_else(|| anyhow!(match tipo {
-                "testo" => "Non c'e' ancora un modello installato: aprilo da Modelli e installane uno.",
+                "testo" => "Non c'è ancora un modello installato: aprilo da Modelli e installane uno.",
                 "immagine" if compito == "modifica" => "Per modificare le immagini serve un modello adatto, per esempio FLUX.2 klein: installalo da Modelli.",
                 "immagine" => "Per creare immagini installa un modello di immagini da Modelli.",
                 "video" => "Per creare video installa Wan 2.2 da Modelli.",
@@ -226,7 +226,7 @@ impl Cervello {
         {
             let mut g = self.scarichi.lock().unwrap();
             if let Some(x) = g.get(&chiave) {
-                ensure!(x.errore.lock().unwrap().is_some(), "gia' in corso");
+                ensure!(x.errore.lock().unwrap().is_some(), "già in corso");
             }
             g.insert(chiave.clone(), st.clone());
         }
@@ -376,7 +376,7 @@ impl Cervello {
                 self.progetto(chi, &p, true)?;
                 let nome = obbligo(&r, "nome", 200)?.to_string();
                 let me = self.clone();
-                // Leggere un PDF puo' richiedere tempo: non deve bloccare le altre richieste.
+                // Leggere un PDF può richiedere tempo: non deve bloccare le altre richieste.
                 let (t, tipo) = if r["file"].is_string() {
                     let dati = std::fs::read(self.file_di(chi, s(&r, "file"))?.1)?;
                     let n = nome.clone();
@@ -435,7 +435,7 @@ impl Cervello {
                 let p = self.progetto(chi, s(&r, "progetto"), true)?;
                 let x: Value = serde_json::from_str(s(&p, "extra")).unwrap_or(json!({}));
                 let token = self.segreto("github").ok_or_else(|| anyhow!("manca il token di GitHub"))?;
-                let repo = x["github"].as_str().ok_or_else(|| anyhow!("il progetto non e' ancora su GitHub"))?;
+                let repo = x["github"].as_str().ok_or_else(|| anyhow!("il progetto non è ancora su GitHub"))?;
                 Ok(Esito::Uno(codice::GitHub { http: &self.http, token }.stato(repo).await?))
             }
             "netlify_pubblica" => {
@@ -609,7 +609,7 @@ impl Cervello {
                 ensure!(!self.op.telefono, "gli inviti si creano dal PC");
                 let id = if !s(&r, "utente").is_empty() {
                     let u = self.db.riga("SELECT * FROM utenti WHERE id=?", &[&s(&r, "utente")])?.ok_or_else(|| anyhow!("utente non trovato"))?;
-                    ensure!(chi.capo() || u["ruolo"] == "utente" || u["id"] == chi.id.as_str(), "solo il proprietario puo' farlo");
+                    ensure!(chi.capo() || u["ruolo"] == "utente" || u["id"] == chi.id.as_str(), "solo il proprietario può farlo");
                     s(&u, "id").to_string()
                 } else {
                     let ruolo = if s(&r, "ruolo") == "amministratore" { "amministratore" } else { "utente" };
@@ -628,8 +628,8 @@ impl Cervello {
             }
             "utente_modifica" => {
                 let u = self.db.riga("SELECT * FROM utenti WHERE id=?", &[&s(&r, "id")])?.ok_or_else(|| anyhow!("utente non trovato"))?;
-                ensure!(u["ruolo"] != "proprietario" || (chi.capo() && r.get("attivo").is_none() && r.get("ruolo").is_none()), "il proprietario non si puo' limitare");
-                ensure!(chi.capo() || (u["ruolo"] == "utente" && r.get("ruolo").is_none() && r.get("energia").is_none()), "solo il proprietario puo' farlo");
+                ensure!(u["ruolo"] != "proprietario" || (chi.capo() && r.get("attivo").is_none() && r.get("ruolo").is_none()), "il proprietario non si può limitare");
+                ensure!(chi.capo() || (u["ruolo"] == "utente" && r.get("ruolo").is_none() && r.get("energia").is_none()), "solo il proprietario può farlo");
                 let id = s(&u, "id");
                 if let Some(a) = r["attivo"].as_bool() {
                     self.db.fai("UPDATE utenti SET attivo=? WHERE id=?", &[&a, &id])?;
@@ -655,7 +655,7 @@ impl Cervello {
             }
             "dispositivo_revoca" => {
                 let d = self.db.riga("SELECT d.id, d.nome, u.ruolo FROM dispositivi d JOIN utenti u ON u.id=d.utente WHERE d.id=?", &[&s(&r, "id")])?.ok_or_else(|| anyhow!("dispositivo non trovato"))?;
-                ensure!(chi.capo() || d["ruolo"] == "utente", "solo il proprietario puo' farlo");
+                ensure!(chi.capo() || d["ruolo"] == "utente", "solo il proprietario può farlo");
                 self.db.fai("DELETE FROM dispositivi WHERE id=?", &[&s(&r, "id")])?;
                 let _ = self.espulsi.send(s(&r, "id").into());
                 self.annota(chi, &format!("revocato {}", s(&d, "nome")));
@@ -677,7 +677,7 @@ impl Cervello {
             }
             "lavoro_ferma" => {
                 let k = s(&r, "chat");
-                let v = self.vivi.lock().unwrap().get(k).cloned().ok_or_else(|| anyhow!("lavoro gia' finito"))?;
+                let v = self.vivi.lock().unwrap().get(k).cloned().ok_or_else(|| anyhow!("lavoro già finito"))?;
                 ensure!(v.utente == chi.id || chi.admin(), "non consentito");
                 self.ferma(k);
                 ok()
@@ -690,7 +690,7 @@ impl Cervello {
                         let v = v.trim();
                         match k {
                             "searxng" | "relay" => ensure!(v.is_empty() || v.starts_with("https://") || v.starts_with("http://"), "l'indirizzo deve iniziare con https://"),
-                            "rete" => ensure!(["pubblica", "propria", "diretta"].contains(&v), "modalita' di rete non valida"),
+                            "rete" => ensure!(["pubblica", "propria", "diretta"].contains(&v), "modalità di rete non valida"),
                             _ => ensure!(!v.is_empty() && v.len() < 60, "nome non valido"),
                         }
                         self.db.imposta(k, v)?;
@@ -752,7 +752,7 @@ impl Cervello {
     fn segui(&self, conv: &str) -> Option<mpsc::Receiver<Value>> {
         let v = self.vivi.lock().unwrap().get(conv).cloned()?;
         let (tx, rx) = mpsc::channel(64);
-        // Testo e iscrizione insieme: cosi' non si perde ne' si ripete nulla.
+        // Testo e iscrizione insieme: così non si perde né si ripete nulla.
         let (gia, stato, mut ev) = {
             let t = v.testo.lock().unwrap();
             (t.clone(), v.stato.lock().unwrap().clone(), v.tx.subscribe())
@@ -811,7 +811,7 @@ impl Cervello {
         {
             let mut g = self.vivi.lock().unwrap();
             ensure!(!g.contains_key(&id), "aspetta la fine della risposta in corso");
-            ensure!(chi.admin() || g.values().filter(|v| v.utente == chi.id).count() < 3, "hai gia' 3 lavori in corso: aspetta che ne finisca uno");
+            ensure!(chi.admin() || g.values().filter(|v| v.utente == chi.id).count() < 3, "hai già 3 lavori in corso: aspetta che ne finisca uno");
             g.insert(id.clone(), vivo.clone());
         }
         let salva = || -> Result<i64> {
@@ -876,7 +876,7 @@ impl Cervello {
 
         // Istruzioni, documenti, ricerca.
         let mut sis = String::from("Sei Nostra, un assistente AI privato che gira sui dispositivi dell'utente. Rispondi nella lingua dell'utente, con precisione e senza inventare: se non sai qualcosa, dillo. Per le formule usa LaTeX tra $ e $$.");
-        sis += &format!(" Oggi e' il {}.", data(adesso()));
+        sis += &format!(" Oggi è il {}.", data(adesso()));
         let mut elenco: Vec<Value> = vec![];
         let mut solo = false;
         if let Some(p) = prog {
@@ -894,7 +894,7 @@ impl Cervello {
         } else if compito == "traduzione" {
             sis += " Traduci in modo fedele e naturale, mantenendo formattazione, nomi e numeri. Restituisci solo la traduzione, salvo richiesta diversa.";
         } else if compito == "scienza" {
-            sis += " Spiega le ipotesi, le equazioni e le unita' di misura (SI). Non fare a mente calcoli lunghi: proponi un progetto di tipo Scienza, che esegue davvero il calcolo.";
+            sis += " Spiega le ipotesi, le equazioni e le unità di misura (SI). Non fare a mente calcoli lunghi: proponi un progetto di tipo Scienza, che esegue davvero il calcolo.";
         }
         let rete = s(r, "cerca");
         if ["web", "paper"].contains(&rete) && !solo {
@@ -916,9 +916,9 @@ impl Cervello {
         } else if ["web", "paper"].contains(&rete) {
             sis += "\n\nLa ricerca non ha dato risultati: dillo all'utente e non citare articoli a memoria.";
         }
-        if solo { sis += "\n\nRispondi SOLO con le informazioni presenti nelle fonti. Se la risposta non c'e', scrivi esattamente \"Non trovo questa informazione nei documenti.\" e niente altro."; }
+        if solo { sis += "\n\nRispondi SOLO con le informazioni presenti nelle fonti. Se la risposta non c'è, scrivi esattamente \"Non trovo questa informazione nei documenti.\" e niente altro."; }
 
-        // Storia recente, entro lo spazio disponibile (una meta' del contesto per ogni richiesta).
+        // Storia recente, entro lo spazio disponibile (una metà del contesto per ogni richiesta).
         let spazio = (m.contesto as usize / 2).saturating_sub(if compito == "chat" { 1500 } else { m.contesto as usize / 6 }) * 3;
         let mut usati = sis.len();
         let mut storia = vec![];
@@ -928,7 +928,7 @@ impl Cervello {
             usati += t.len();
             storia.push(json!({"role": x["ruolo"], "content": t}));
         }
-        ensure!(usati <= spazio + 2000, "il testo e' troppo lungo per questo modello: dividilo in parti o scegli un modello con piu' contesto");
+        ensure!(usati <= spazio + 2000, "il testo è troppo lungo per questo modello: dividilo in parti o scegli un modello con più contesto");
         storia.push(json!({"role": "system", "content": sis}));
         storia.reverse();
         while storia.get(1).is_some_and(|x| x["role"] == "assistant") { storia.remove(1); }
@@ -951,7 +951,7 @@ impl Cervello {
         let mut finito = false;
         'fuori: loop {
             let b = tokio::select! {
-                x = st.next() => match x { Some(b) => b.context("il motore si e' interrotto")?, None => break },
+                x = st.next() => match x { Some(b) => b.context("il motore si è interrotto")?, None => break },
                 _ = v.ferma.notified() => bail!("interrotto"),
             };
             buf.extend_from_slice(&b);
@@ -1065,9 +1065,9 @@ impl Cervello {
     }
 }
 
-pub const GUIDA_SCIENZA: &str = "\nQuesto e' un progetto di calcolo scientifico (fisica, ottica, fotonica, plasmonica, metasuperfici, chimica, astrofisica, meccanica, ingegneria). NON fare i calcoli a mente: scrivi un programma Python che li esegue. Prima indica ipotesi, equazioni in LaTeX e validita' del modello; poi scrivi il file con una riga `### FILE: main.py` seguita da un blocco ```python con il contenuto COMPLETO. Sono disponibili numpy, scipy, sympy e matplotlib, piu' il modulo gia' verificato `nostra_fisica` (alias consigliato `nf`), tutto in unita' SI: nf.C, nf.H, nf.HBAR, nf.KB, nf.E, nf.ME, nf.EPS0, nf.MU0, nf.G, nf.NA, nf.R, nf.SIGMA; nf.fresnel(n1,n2,theta) -> dict rs,rp,ts,tp,Rs,Rp,Ts,Tp; nf.multistrato(n_lista,d_lista,lam,theta,pol) -> R,T,A (semi-infiniti agli estremi, d_lista solo strati interni, pol 's' o 'p'); nf.reticolo(lam,passo,m,theta_i,n_i,n_t); nf.fase_metalente(r,f,lam); nf.mie(raggio,n_part,n_mezzo,lam) -> Qext,Qsca,Qabs; nf.drude(omega,omega_p,gamma,eps_inf); nf.spp(lam,eps_m,eps_d) -> dict kspp,n_eff,lunghezza_prop,penetrazione_d,penetrazione_m; nf.guida_slab(n_core,n_sub,n_clad,spessore,lam,pol) -> lista n_eff; nf.fascio_gaussiano(w0,lam,z,n); nf.freq_plasma(ne), nf.debye(ne,te_eV), nf.ciclotrone(b); nf.planck(lam,T), nf.wien(T); nf.keplero(a,massa), nf.schwarzschild(massa), nf.vel_fuga(massa,raggio); nf.arrhenius(A,Ea,T), nf.nernst(E0,n,Q,T); nf.trave_mensola(F,L,E,I), nf.inerzia_rettangolo(b,h). Usa i nomi delle variabili con le unita', stampa i risultati con unita', controlla un caso limite noto, disegna i grafici con matplotlib (plt.show()). Se l'utente ti incolla il risultato, interpretalo con spirito critico.";
+pub const GUIDA_SCIENZA: &str = "\nQuesto è un progetto di calcolo scientifico (fisica, ottica, fotonica, plasmonica, metasuperfici, chimica, astrofisica, meccanica, ingegneria). NON fare i calcoli a mente: scrivi un programma Python che li esegue. Prima indica ipotesi, equazioni in LaTeX e validità del modello; poi scrivi il file con una riga `### FILE: main.py` seguita da un blocco ```python con il contenuto COMPLETO. Sono disponibili numpy, scipy, sympy e matplotlib, più il modulo già verificato `nostra_fisica` (alias consigliato `nf`), tutto in unità SI: nf.C, nf.H, nf.HBAR, nf.KB, nf.E, nf.ME, nf.EPS0, nf.MU0, nf.G, nf.NA, nf.R, nf.SIGMA; nf.fresnel(n1,n2,theta) -> dict rs,rp,ts,tp,Rs,Rp,Ts,Tp; nf.multistrato(n_lista,d_lista,lam,theta,pol) -> R,T,A (semi-infiniti agli estremi, d_lista solo strati interni, pol 's' o 'p'); nf.reticolo(lam,passo,m,theta_i,n_i,n_t); nf.fase_metalente(r,f,lam); nf.mie(raggio,n_part,n_mezzo,lam) -> Qext,Qsca,Qabs; nf.drude(omega,omega_p,gamma,eps_inf); nf.spp(lam,eps_m,eps_d) -> dict kspp,n_eff,lunghezza_prop,penetrazione_d,penetrazione_m; nf.guida_slab(n_core,n_sub,n_clad,spessore,lam,pol) -> lista n_eff; nf.fascio_gaussiano(w0,lam,z,n); nf.freq_plasma(ne), nf.debye(ne,te_eV), nf.ciclotrone(b); nf.planck(lam,T), nf.wien(T); nf.keplero(a,massa), nf.schwarzschild(massa), nf.vel_fuga(massa,raggio); nf.arrhenius(A,Ea,T), nf.nernst(E0,n,Q,T); nf.trave_mensola(F,L,E,I), nf.inerzia_rettangolo(b,h). Usa i nomi delle variabili con le unità, stampa i risultati con unità, controlla un caso limite noto, disegna i grafici con matplotlib (plt.show()). Se l'utente ti incolla il risultato, interpretalo con spirito critico.";
 
-/// Riconosce il compito dalle parole. L'utente puo' sempre sceglierlo a mano.
+/// Riconosce il compito dalle parole. L'utente può sempre sceglierlo a mano.
 pub fn indovina(t: &str, allegato: bool) -> &'static str {
     let t: String = t.to_lowercase().chars().take(600).collect();
     let re = |p: &str| regex::Regex::new(p).unwrap().is_match(&t);

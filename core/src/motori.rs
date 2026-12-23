@@ -160,7 +160,7 @@ impl Motori {
                 }
             }
         }
-        // La verifica legge il file intero: e' la garanzia che sia quello ufficiale.
+        // La verifica legge il file intero: è la garanzia che sia quello ufficiale.
         let p = parte.clone();
         let h = tokio::task::spawn_blocking(move || -> Result<String> {
             use sha2::Digest;
@@ -202,7 +202,7 @@ impl Motori {
             let Some(b) = tokio::time::timeout(Duration::from_secs(60), st.next()).await.context("connessione ferma")? else { break };
             let b = b?;
             ho += b.len() as u64;
-            ensure!(ho <= f.byte, "file piu' grande del previsto");
+            ensure!(ho <= f.byte, "file più grande del previsto");
             out.write_all(&b).await?;
             s.fatto.store(base + ho, Ordering::Relaxed);
         }
@@ -215,7 +215,7 @@ impl Motori {
     fn dir_motore(&self, m: &str) -> PathBuf {
         self.dir.join("motori").join(m)
     }
-    /// Versioni installate: la prima e' quella in uso, la seconda quella precedente.
+    /// Versioni installate: la prima è quella in uso, la seconda quella precedente.
     pub fn versioni(&self, m: &str) -> Vec<String> {
         std::fs::read_to_string(self.dir_motore(m).join("versioni.txt")).unwrap_or_default().lines().map(String::from).collect()
     }
@@ -236,7 +236,7 @@ impl Motori {
     }
 
     pub async fn installa_motore(&self, m: &str, cat: &MotoreCat, s: &Scarico) -> Result<()> {
-        let f = cat.file.get(SISTEMA).ok_or_else(|| anyhow!("il motore {m} non e' disponibile per questo sistema"))?;
+        let f = cat.file.get(SISTEMA).ok_or_else(|| anyhow!("il motore {m} non è disponibile per questo sistema"))?;
         ensure!(nome_sicuro(&f.nome) && nome_sicuro(&cat.versione), "nome non valido");
         let base = self.dir_motore(m);
         let arch = base.join(&f.nome);
@@ -272,14 +272,14 @@ impl Motori {
 
     pub async fn torna_indietro(&self, m: &str) -> Result<String> {
         let mut v = self.versioni(m);
-        ensure!(v.len() > 1, "non c'e' una versione precedente");
+        ensure!(v.len() > 1, "non c'è una versione precedente");
         self.spegni().await;
         v.swap(0, 1);
         self.scrivi_versioni(m, &v)?;
         Ok(v[0].clone())
     }
 
-    /// Cerca su GitHub la versione piu' recente adatta a questo sistema.
+    /// Cerca su GitHub la versione più recente adatta a questo sistema.
     pub async fn ultima(&self, m: &str, cat: &Catalogo) -> Result<MotoreCat> {
         let repo = repo_motore(m).ok_or_else(|| anyhow!("motore sconosciuto"))?;
         let noto = cat.motori.get(m).and_then(|c| c.file.get(SISTEMA)).ok_or_else(|| anyhow!("motore non disponibile per questo sistema"))?;
@@ -310,7 +310,7 @@ impl Motori {
         self.in_uso.lock().unwrap().clear();
     }
 
-    /// Accende il modello (se non lo e' gia') e restituisce indirizzo e chiave.
+    /// Accende il modello (se non lo è già) e restituisce indirizzo e chiave.
     pub async fn accendi(&self, m: &Modello) -> Result<(String, String)> {
         let mut g = self.acceso.lock().await;
         if let Some(a) = g.as_mut() {
@@ -343,7 +343,7 @@ impl Motori {
                 let l = std::fs::read(&diario).unwrap_or_default();
                 let l = String::from_utf8_lossy(&l);
                 let coda: Vec<&str> = l.lines().filter(|x| !x.trim().is_empty()).rev().take(3).collect();
-                bail!("il modello non si e' acceso ({st}). {}", coda.into_iter().rev().collect::<Vec<_>>().join(" | "));
+                bail!("il modello non si è acceso ({st}). {}", coda.into_iter().rev().collect::<Vec<_>>().join(" | "));
             }
             if let Ok(r) = self.http.get(format!("{base}/health")).timeout(Duration::from_secs(2)).send().await {
                 if r.status().is_success() {
@@ -404,7 +404,7 @@ impl Motori {
         }
         let st = child.wait().await?;
         let v = righe.lock().unwrap();
-        ensure!(st.success(), "il motore si e' fermato ({st}). {}", v.iter().rev().take(4).rev().cloned().collect::<Vec<_>>().join(" | "));
+        ensure!(st.success(), "il motore si è fermato ({st}). {}", v.iter().rev().take(4).rev().cloned().collect::<Vec<_>>().join(" | "));
         Ok(())
     }
 }

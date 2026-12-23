@@ -1,0 +1,59 @@
+import tempfile, subprocess, os, json, time, shutil, sys
+from playwright.sync_api import sync_playwright
+D=tempfile.mkdtemp(); os.makedirs("foto",exist_ok=True)
+cat=json.load(open("./core/catalogo.json"))
+for m in cat["modelli"]:
+    if m["id"] in("qwen3.5-0.8b","qwen2.5-coder-7b"):
+        os.makedirs(f"{D}/modelli/{m['id']}")
+        for f in m["file"]: open(f"{D}/modelli/{m['id']}/{f['nome']}","wb").truncate(f["byte"])
+env={**os.environ,"NOSTRA_DIR":D,"NOSTRA_SENZA_BROWSER":"1","NOSTRA_MOTORE":os.getcwd()+"/core/tests/finto-llama.py"}
+p=subprocess.Popen([os.path.abspath(sys.argv[1])],env=env,stdout=subprocess.PIPE,text=True)
+url=p.stdout.readline().split("attiva: ")[1].strip(); err=[]
+male=[]
+def ok(c,n):
+    print(("ok  " if c else "NO  ")+n)
+    if not c: male.append(n)
+with sync_playwright() as pw:
+    b=pw.chromium.launch(channel="chrome",args=["--no-sandbox","--use-gl=swiftshader","--enable-unsafe-swiftshader"])
+    c=b.new_context(viewport={"width":390,"height":800},device_scale_factor=2,color_scheme="light",accept_downloads=True); g=c.new_page()
+    g.on("console",lambda m: err.append(m.text) if m.type=="error" else None); g.on("pageerror",lambda e: err.append("JS "+str(e)))
+    g.goto(url); g.wait_for_selector(".idee button"); g.screenshot(path="foto/s1.png")
+    ok("#g=" not in g.url,"gettone tolto dall'indirizzo")
+    g.fill("#comp textarea","Prova **grassetto** e $E=mc^2$\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```python\nprint(1)\n```\n<img src=x onerror=alert(1)>"); g.click("#inv"); g.wait_for_selector("[data-copia-m]",timeout=20000)
+    h=g.inner_html(".mess[data-t] .md"); ok("katex" in h and "<table>" in h and "cod" in h and "<img" not in h,"formule, tabelle, codice e sicurezza HTML"); g.screenshot(path="foto/s2.png")
+    # progetto web + prova
+    g.click("#menu"); g.click("[data-v=progetti]"); g.click("#np"); g.fill("#pn","Gioco"); g.select_option("#pt","web"); g.click("dialog .p"); g.wait_for_selector("#nc"); g.click("#nc"); g.fill("#comp textarea","crea una app web"); g.click("#inv"); g.wait_for_selector("[data-prova]",timeout=20000); g.click("[data-prova]"); g.click("#pro")
+    f=g.frame_locator("dialog iframe"); f.locator("h1").wait_for(timeout=10000); ok(f.locator("h1").inner_text()=="Ciao","app web provata nel riquadro isolato"); g.click("dialog .fine button >> nth=0")
+    def api(op,**k): return g.evaluate("([o,k])=>fetch('/api',{method:'POST',headers:{'x-nostra':sessionStorage.g},body:JSON.stringify({op:o,...k})}).then(r=>r.text()).then(t=>JSON.parse(t.split('\\n')[0]))",[op,k])
+    # isolamento: il laboratorio non raggiunge Nostra
+    w=api("progetto_salva",nome="Iso",tipo="web")["id"]; api("sorgente_salva",progetto=w,percorso="index.html",testo="<p id=o>-</p><script src='a.js'></script>"); api("sorgente_salva",progetto=w,percorso="a.js",testo="let r=[];try{parent.document;r.push('VEDE')}catch{r.push('chiuso')}fetch('http://127.0.0.1:47801/api',{method:'POST',body:'{}'}).then(()=>r.push('RETE'),()=>r.push('senza rete')).then(()=>{localStorage.setItem('a',1);o.textContent=r.join()+localStorage.getItem('a')})")
+    def apri(n):
+        g.click("#menu"); g.click("[data-v=progetti]"); g.click(f"[data-p] >> text={n}"); g.wait_for_selector("#pro"); g.click("#pro")
+    apri("Iso"); g.wait_for_timeout(1200); t=f.locator("#o").inner_text(); ok(t=="chiuso,senza rete1","isolamento: "+t); g.click("dialog .fine button >> nth=0")
+    # CAD
+    k=api("progetto_salva",nome="Staffa",tipo="cad")["id"]; api("sorgente_salva",progetto=k,percorso="modello.js",testo="""const defaultParams = { larghezza: 60, profondita: 40, spessore: 6, foro: 5 };
+function main(replicad, params) { const { drawRoundedRectangle, makeCylinder } = replicad; const { larghezza: w, profondita: d, spessore: s, foro } = params;
+ let p = drawRoundedRectangle(w, d, 5).sketchOnPlane("XY").extrude(s); for (const [x, y] of [[-1,-1],[1,-1],[-1,1],[1,1]]) p = p.cut(makeCylinder(foro / 2, s, [x*(w/2-8), y*(d/2-8), 0], [0,0,1])); return p.fillet(1, e => e.inPlane("XY", s)); }""")
+    apri("Staffa")
+    try:
+        g.wait_for_selector("dialog .ex",timeout=60000); s=f.locator("#s").inner_text(); ok(s.startswith("60.00 × 40.00 × 6.00 mm"),"CAD: "+s.replace("\n"," ")); g.wait_for_timeout(800); g.screenshot(path="foto/s3.png")
+        for e in ("STEP","STL","GLB","OBJ"):
+            with g.expect_download(timeout=20000) as d: g.click(f"dialog .ex >> text={e}")
+            q=d.value.path(); x=open(q,"rb").read(); ok((x[:9]==b"ISO-10303" if e=="STEP" else x[:4]==b"glTF" if e=="GLB" else len(x)>500),f"{e} {len(x)} byte")
+    except Exception as e: male.append("CAD"); print("NO CAD",f.locator("#s").inner_text(),str(e)[:200]); g.screenshot(path="foto/s3.png")
+    g.click("dialog .fine button >> nth=0")
+    # python di base (numpy si prova su GitHub)
+    y=api("progetto_salva",nome="Calcolo",tipo="scienza")["id"]; api("sorgente_salva",progetto=y,percorso="main.py",testo="import math\nprint('pi', round(math.pi,5))\nprint(1/0)")
+    apri("Calcolo"); g.wait_for_selector("dialog .fine .p",timeout=60000); t=f.locator("#o").inner_text(); ok("pi 3.14159" in t and "ZeroDivisionError" in t,"Python: "+t[-120:].replace("\n"," | ")); g.click("dialog .fine button >> nth=0")
+    if os.path.exists("web/lib/pyodide/completo"):
+        api("sorgente_salva",progetto=y,percorso="main.py",testo="import numpy as np, scipy, sympy, nostra_fisica as nf, matplotlib.pyplot as plt\nx=np.linspace(0,1,50); print(sympy.integrate(sympy.Symbol('x')**2)); print(round(float(np.trapezoid(x**2,x)),2), scipy.__version__)\nplt.plot(x,x**2); plt.show()")
+        apri("Calcolo"); g.wait_for_selector("dialog .fine .p",timeout=120000); t=f.locator("#o").inner_text(); ok("x**3/3" in t and "0.33" in t and f.locator("img").count()==1,"numpy, scipy, sympy e grafico: "+t[:160].replace("\n"," | ")); g.screenshot(path="foto/calcolo.png"); g.click("dialog .fine button >> nth=0")
+    for v in ("modelli","persone","impostazioni","lavori","galleria"):
+        g.click("#menu"); g.click(f"[data-v={v}]"); g.wait_for_timeout(900); g.screenshot(path=f"foto/v-{v}.png",full_page=False); ok(g.evaluate("document.documentElement.scrollWidth<=innerWidth"),v+" entra nello schermo")
+    g.click("#menu"); g.click("[data-v=persone]"); g.wait_for_timeout(500); g.click("[data-ag]"); g.wait_for_selector(".qr svg",timeout=15000); g.wait_for_timeout(300); g.screenshot(path="foto/s4.png")
+    c2=b.new_context(viewport={"width":1280,"height":800},color_scheme="dark"); q=c2.new_page(); q.goto(url); q.wait_for_selector("#chatlista .voce"); q.click("#chatlista .voce >> nth=-1"); q.wait_for_timeout(900); q.screenshot(path="foto/s5.png")
+    x=c2.new_page(); x.goto(url.split("#")[0].replace("127.0.0.1","localhost")); 
+    r=g.request.post(url.split("#")[0]+"api",data="{}"); ok(r.status==403,"senza gettone: rifiutato")
+    b.close()
+p.terminate(); print("errori console:",[e for e in err if "127.0.0.1:47801/api" not in e][:8])
+if male or [e for e in err if e.startswith("JS")]: sys.exit("problemi: "+str(male))

@@ -48,12 +48,12 @@ pub fn recapito(ep: &Endpoint, modo: &str, relay: Option<&str>) -> Value {
 
 /// Il contenuto del codice QR.
 pub fn biglietto(rete: &Value, codice: &str, nome: &str) -> Result<String> {
-    ensure!(rete.get("a").is_some(), "la rete non e' ancora pronta: riprova tra qualche secondo");
+    ensure!(rete.get("a").is_some(), "la rete non è ancora pronta: riprova tra qualche secondo");
     let v = json!({"a": rete["a"], "m": rete["m"], "r": rete["r"], "c": codice, "n": nome});
     Ok(format!("nostra://abbina?d={}", URL_SAFE_NO_PAD.encode(v.to_string())))
 }
 pub fn leggi_biglietto(l: &str) -> Result<Value> {
-    let d = l.trim().split_once("abbina?d=").ok_or_else(|| anyhow!("questo non e' un codice di Nostra"))?.1;
+    let d = l.trim().split_once("abbina?d=").ok_or_else(|| anyhow!("questo non è un codice di Nostra"))?.1;
     let v: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(d.trim()).context("codice incompleto")?).context("codice non valido")?;
     let _: EndpointAddr = serde_json::from_value(v["a"].clone()).context("codice non valido")?;
     Ok(v)
@@ -88,7 +88,7 @@ async fn connessione(con: Connection, c: Arc<Cervello>) {
 }
 async fn richiesta(mut tx: SendStream, rx: RecvStream, c: Arc<Cervello>, id: String) -> Result<()> {
     let chi = c.riconosci(&id)?;
-    // Chi non e' abbinato puo' mandare solo il codice: bastano pochi byte.
+    // Chi non è abbinato può mandare solo il codice: bastano pochi byte.
     let max = if chi.is_some() { MAX_RICHIESTA } else { 4096 };
     let mut b = vec![];
     tokio::time::timeout(Duration::from_secs(120), rx.take(max + 1).read_to_end(&mut b)).await??;

@@ -56,7 +56,7 @@ pub fn testo_da(nome: &str, dati: &[u8]) -> Result<String> {
                     let testa: Vec<String> = righe.next().map(|x| x.iter().map(|c| c.to_string()).collect()).unwrap_or_default();
                     t += &(testa.join(" | ") + "\n");
                     for x in righe {
-                        // Ogni riga porta le intestazioni: cosi' resta comprensibile da sola.
+                        // Ogni riga porta le intestazioni: così resta comprensibile da sola.
                         let c: Vec<String> = x.iter().enumerate().filter(|(_, c)| !c.to_string().is_empty()).map(|(i, c)| match testa.get(i).filter(|h| !h.is_empty()) {
                             Some(h) => format!("{h}: {c}"),
                             None => c.to_string(),
@@ -75,7 +75,7 @@ pub fn testo_da(nome: &str, dati: &[u8]) -> Result<String> {
     };
     let t = regex::Regex::new(r"[ \t\u{a0}]+").unwrap().replace_all(&t, " ");
     let t = regex::Regex::new(r"\n\s*\n\s*(\n\s*)+").unwrap().replace_all(&t, "\n\n").trim().to_string();
-    ensure!(!t.is_empty(), "nel documento non c'e' testo leggibile (forse e' una scansione)");
+    ensure!(!t.is_empty(), "nel documento non c'è testo leggibile (forse è una scansione)");
     ensure!(t.len() <= MAX_CARATTERI, "documento troppo lungo");
     Ok(t)
 }
@@ -233,7 +233,7 @@ pub async fn in_rete(h: &reqwest::Client, quale: &str, originale: &str, inglese:
         metti("Wikipedia (inglese)", b);
         metti("GitHub", c);
     }
-    // Alterna le fonti, cosi' nessuna copre le altre; toglie i doppioni.
+    // Alterna le fonti, così nessuna copre le altre; toglie i doppioni.
     let mut visti = std::collections::HashSet::new();
     let mut r = vec![];
     for i in 0..6 {
@@ -261,7 +261,7 @@ mod prove {
         for p in ["p", "altro"] {
             db.fai("INSERT INTO progetti(id,utente,nome,creato) VALUES(?,'u','P',0)", &[&p]).unwrap();
         }
-        aggiungi(&db, "p", "garanzia.txt", "documento", "La garanzia dei prodotti dura 24 mesi dalla consegna.\n\nLe spedizioni partono il lunedi'.").unwrap();
+        aggiungi(&db, "p", "garanzia.txt", "documento", "La garanzia dei prodotti dura 24 mesi dalla consegna.\n\nLe spedizioni partono il lunedì.").unwrap();
         aggiungi(&db, "altro", "segreto.txt", "documento", "La garanzia segreta dura 99 mesi.").unwrap();
         let r = cerca(&db, "p", "Quanto durano le garanzie?", 5).unwrap();
         assert_eq!(r.len(), 1);
@@ -279,7 +279,7 @@ mod prove {
         assert!(b.len() > 8 && b.iter().all(|x| x.chars().count() < 1500));
         assert_eq!(testo_da("a.html", b"<head><title>x</title></head><p>Ciao&nbsp;<b>mondo</b></p>").unwrap(), "Ciao mondo");
         assert!(testo_da("a.bin", &[0, 1, 2]).is_err());
-        assert!(testo_da("a.pdf", b"non e' un pdf").is_err());
+        assert!(testo_da("a.pdf", b"non un pdf").is_err());
         let e = leggi_arxiv("<feed><entry><id>http://arxiv.org/abs/1</id><published>2024-01-01</published><title>T\n uno</title><summary>S &lt;x</summary></entry></feed>");
         assert_eq!(e[0]["titolo"], "T uno");
     }

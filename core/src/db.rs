@@ -41,7 +41,7 @@ impl Db {
         c.execute(sql, p)?;
         Ok(c.last_insert_rowid())
     }
-    /// Piu' operazioni, tutte o nessuna.
+    /// Più operazioni, tutte o nessuna.
     pub fn insieme<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let mut c = self.0.lock().unwrap();
         let t = c.transaction()?;

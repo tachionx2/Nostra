@@ -1,0 +1,196 @@
+package io.github.tachionx2.nostra
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ContentValues
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.util.Base64
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.NotificationCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.OutputStream
+
+private const val SITO = "https://nostra.locale"
+
+class MainActivity : ComponentActivity() {
+    private lateinit var web: WebView
+    private val ui = Handler(Looper.getMainLooper())
+    private var ponte: JavaScriptReplyProxy? = null
+    private var linkInAttesa: String? = null
+    private var pronta = false
+    private var suScansione: ((String?) -> Unit)? = null
+    private var suFile: ValueCallback<Array<Uri>>? = null
+    private class Salvataggio(val o: OutputStream, val chiudi: () -> Unit)
+    private val salvataggi = HashMap<String, Salvataggio>()
+
+    private val scansione = registerForActivityResult(ScanContract()) { r -> suScansione?.invoke(r.contents); suScansione = null }
+    private val scegli = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val molti = r.data?.clipData?.let { c -> Array(c.itemCount) { c.getItemAt(it).uri } }
+        suFile?.onReceiveValue(molti ?: WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data)); suFile = null
+    }
+    private val permesso = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(stato: Bundle?) {
+        super.onCreate(stato)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val errore = try {
+            Ponte.avvia(applicationContext, File(filesDir, "nostra").apply { mkdirs() }.path, applicationInfo.nativeLibraryDir, Chiave.leggi(this))
+        } catch (e: Throwable) { e.toString() }
+        if (errore.isNotEmpty() || !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            setContentView(TextView(this).apply { setPadding(48, 160, 48, 48); textSize = 17f; text = errore.ifEmpty { "Aggiorna \"Android System WebView\" dal Play Store e riapri Nostra." } })
+            return
+        }
+        web = WebView(this)
+        val cornice = FrameLayout(this).apply { addView(web) }
+        setContentView(cornice)
+        // La pagina resta sopra la tastiera e sotto la barra di stato.
+        ViewCompat.setOnApplyWindowInsetsListener(cornice) { v, i ->
+            val b = i.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(b.left, b.top, b.right, b.bottom); WindowInsetsCompat.CONSUMED
+        }
+        web.settings.apply { javaScriptEnabled = true; domStorageEnabled = true; allowFileAccess = false; allowContentAccess = false; mediaPlaybackRequiresUserGesture = false }
+        WebView.setWebContentsDebuggingEnabled(packageName.endsWith(".prova"))
+        // Solo la pagina principale di Nostra puo' parlare con il telefono: i laboratori isolati no.
+        WebViewCompat.addWebMessageListener(web, "NostraNativa", setOf(SITO)) { _, m, origine, principale, r ->
+            if (principale && origine.toString().trimEnd('/') == SITO) { ponte = r; runCatching { messaggio(JSONObject(m.data ?: "{}"), r) } }
+        }
+        web.webViewClient = Pagine()
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(w: WebView, f: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
+                suFile?.onReceiveValue(null); suFile = f
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(if (p.acceptTypes.joinToString(",").startsWith("image/")) "image/*" else "*/*")
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+                return runCatching { scegli.launch(i); true }.getOrElse { suFile = null; false }
+            }
+        }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { web.evaluateJavascript("window.nostraIndietro?.()") { if (it != "true") moveTaskToBack(true) } }
+        })
+        accogli(intent)
+        web.loadUrl("$SITO/index.html")
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); accogli(intent) }
+    override fun onDestroy() { if (::web.isInitialized) web.destroy(); super.onDestroy() }
+
+    private fun accogli(i: Intent?) {
+        val l = i?.data?.takeIf { it.scheme == "nostra" }?.toString() ?: return
+        i.data = null
+        linkInAttesa = l
+        if (pronta) mandaLink()
+    }
+    private fun mandaLink() {
+        val l = linkInAttesa ?: return
+        linkInAttesa = null
+        ponte?.postMessage(JSONObject().put("evento", "link").put("link", l).toString())
+    }
+
+    private fun messaggio(m: JSONObject, r: JavaScriptReplyProxy) {
+        val id = m.getLong("id")
+        fun di(x: JSONObject) { ui.post { runCatching { r.postMessage(x.put("id", id).toString()) } } }
+        fun fine(x: JSONObject = JSONObject()) = di(x.put("fine", true))
+        when (m.getString("tipo")) {
+            "chiedi" -> Ponte.chiedi(id, if (m.isNull("dove")) "null" else m.get("dove").toString(), m.getJSONObject("req").toString(), Ascolto { t -> if (t == null) fine() else di(JSONObject().put("riga", t)) })
+            "biglietto" -> fine(JSONObject().put("dati", Ponte.leggiBiglietto(m.getString("link"))))
+            "scansiona" -> {
+                suScansione = { t -> fine(JSONObject().put("link", t ?: JSONObject.NULL)) }
+                scansione.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Inquadra il codice mostrato da Nostra sul PC").setBeepEnabled(false).setOrientationLocked(false))
+            }
+            "info" -> fine(JSONObject().put("nome", "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"))
+            "apri" -> {
+                val u = Uri.parse(m.getString("url"))
+                if (u.scheme == "https" || u.scheme == "http") runCatching { startActivity(Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                fine()
+            }
+            "condividi" -> { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, m.getString("testo")), null)); fine() }
+            "salva_file" -> fine(try { salva(m); JSONObject() } catch (e: Exception) { JSONObject().put("errore", "Non riesco a salvare: ${e.message}") })
+            "notifica" -> { notifica(m.getString("titolo"), m.getString("testo")); fine() }
+            "pronta" -> { pronta = true; fine(); mandaLink(); chiediNotifiche() }
+            else -> fine()
+        }
+    }
+
+    private fun puoNotificare() = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    private fun chiediNotifiche() {
+        val p = getPreferences(MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT < 33 || puoNotificare() || p.getBoolean("chiesto", false)) return
+        p.edit().putBoolean("chiesto", true).apply()
+        permesso.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    /** I file arrivano a pezzi e finiscono nella cartella Download. */
+    private fun salva(m: JSONObject) {
+        val g = m.getString("gruppo")
+        val nome = m.getString("nome").replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim('.', ' ').ifEmpty { "nostra" }
+        val s = salvataggi.getOrPut(g) {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val v = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, nome); put(MediaStore.MediaColumns.MIME_TYPE, m.optString("mime").ifEmpty { "application/octet-stream" }); put(MediaStore.MediaColumns.IS_PENDING, 1) }
+                val u = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)!!
+                Salvataggio(contentResolver.openOutputStream(u)!!) { contentResolver.update(u, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) }
+            } else Salvataggio(File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), nome).outputStream()) {}
+        }
+        s.o.write(Base64.decode(m.getString("dati"), Base64.DEFAULT))
+        if (m.optBoolean("ultimo")) { s.o.close(); s.chiudi(); salvataggi.remove(g) }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun notifica(titolo: String, testo: String) {
+        if (!puoNotificare()) return
+        val n = getSystemService(NotificationManager::class.java)
+        n.createNotificationChannel(NotificationChannel("lavori", "Lavori finiti", NotificationManager.IMPORTANCE_DEFAULT))
+        val apri = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        n.notify(1, NotificationCompat.Builder(this, "lavori").setSmallIcon(R.drawable.notifica).setContentTitle(titolo).setContentText(testo).setAutoCancel(true).setContentIntent(apri).build())
+    }
+
+    /** Serve l'interfaccia dai file dell'app: nessuna pagina arriva da internet. */
+    private inner class Pagine : WebViewClient() {
+        private fun manca() = WebResourceResponse("text/plain", "utf-8", 404, "Non trovato", emptyMap<String, String>(), ByteArrayInputStream(ByteArray(0)))
+        override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
+            if (r.url.scheme == "data" || r.url.scheme == "blob") return null
+            if (r.url.host != "nostra.locale") return manca()
+            val p = r.url.path.orEmpty().trimStart('/').ifEmpty { "index.html" }
+            if (p.contains("..")) return manca()
+            val tipo = when (p.substringAfterLast('.')) {
+                "html" -> "text/html"; "js", "mjs" -> "text/javascript"; "css" -> "text/css"; "json" -> "application/json"; "wasm" -> "application/wasm"
+                "svg" -> "image/svg+xml"; "png" -> "image/png"; "woff2" -> "font/woff2"; "py" -> "text/plain"; else -> "application/octet-stream"
+            }
+            val f = runCatching { assets.open(p) }.getOrNull() ?: return manca()
+            return WebResourceResponse(tipo, if (tipo.startsWith("text/")) "utf-8" else null, 200, "OK", mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-cache"), f)
+        }
+        override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = r.isForMainFrame && r.url.host != "nostra.locale"
+        override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean { recreate(); return true }
+    }
+}

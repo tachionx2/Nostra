@@ -48,7 +48,7 @@ def multistrato(n_lista, d_lista, lam, theta=0.0, pol="s"):
     n_lista comprende i due mezzi esterni semi-infiniti; d_lista solo gli spessori interni (m)."""
     n = [complex(x) for x in n_lista]
     if len(n) != len(d_lista) + 2:
-        raise ValueError("n_lista deve avere due elementi in piu' di d_lista (i mezzi esterni)")
+        raise ValueError("n_lista deve avere due elementi in più di d_lista (i mezzi esterni)")
     c = [complex(_cos_t(n[0], x, theta)) for x in n]
     q = [x * y if pol == "s" else y / x for x, y in zip(n, c)]  # ammettenze
     M = np.eye(2, dtype=complex)
@@ -61,7 +61,7 @@ def multistrato(n_lista, d_lista, lam, theta=0.0, pol="s"):
     r = (q[0] * a - e) / den
     t = 2 * q[0] / den
     Rr = abs(r)**2
-    # per p si usa H: il flusso e' Re(cos/n)|H|^2, che coincide con Re(q)
+    # per p si usa H: il flusso è Re(cos/n)|H|^2, che coincide con Re(q)
     Tt = np.real(q[-1]) / np.real(q[0]) * abs(t)**2
     return float(Rr), float(Tt), float(1 - Rr - Tt)
 
