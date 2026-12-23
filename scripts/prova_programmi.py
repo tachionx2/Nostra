@@ -31,7 +31,7 @@ try:
         r = api("officina_esegui", progetto=pr, azione=az); fine = r[-1]; limite.cancel()
         testo = "".join(x.get("d", "") for x in r)
         creati = {c["nome"]: c for c in fine.get("creati", [])}; ok = fine.get("esito") == "ok"
-        attesi = ATTESI.get(tipo, []) if az == "esegui" else [".exe"] if os.name == "nt" else []
+        attesi = ATTESI.get(tipo, []) if az == "esegui" else [".exe"] if os.name == "nt" and az == "costruisci" else []
         for e in attesi:
             c = next((c for n, c in creati.items() if n.endswith(e)), None)
             if not c: ok = False; print("   manca", e); continue

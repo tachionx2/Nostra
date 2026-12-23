@@ -355,18 +355,41 @@ fn eseguibile_in(d: &Path) -> Option<PathBuf> {
     std::fs::read_dir(d).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_file() && if cfg!(windows) { p.extension().is_some_and(|e| e == "exe") } else { p.extension().is_none() }).max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok())
 }
 
-/// File creati o cambiati dopo `da` nella cartella uscita.
+/// File creati o cambiati dopo `da` nella cartella uscita. Le cartelle (per esempio un gioco Unity) diventano un solo .zip.
 pub fn risultati(dir: &Path, da: SystemTime) -> Vec<(String, PathBuf, u64)> {
-    fn giro(d: &Path, base: &Path, da: SystemTime, liv: usize, v: &mut Vec<(String, PathBuf, u64)>) {
+    let da = da - Duration::from_secs(2);
+    fn tutti(d: &Path, v: &mut Vec<PathBuf>, liv: usize) {
         for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
-            let (p, Ok(m)) = (e.path(), e.metadata()) else { continue };
-            if m.is_dir() && liv < 6 { giro(&p, base, da, liv + 1, v) }
-            else if m.is_file() && m.modified().map(|t| t >= da).unwrap_or(false) { v.push((p.strip_prefix(base).unwrap_or(&p).to_string_lossy().replace('\\', "/"), p.clone(), m.len())) }
+            let Ok(t) = e.file_type() else { continue };
+            if t.is_dir() && liv < 20 { tutti(&e.path(), v, liv + 1) } else if t.is_file() { v.push(e.path()) }
         }
     }
+    let nuovo = |p: &Path| p.metadata().and_then(|m| m.modified()).map(|t| t >= da).unwrap_or(false);
     let mut v = vec![];
     let u = dir.join("uscita");
-    giro(&u, &u, da - Duration::from_secs(2), 0, &mut v);
+    for e in std::fs::read_dir(&u).into_iter().flatten().flatten() {
+        let (p, nome) = (e.path(), e.file_name().to_string_lossy().into_owned());
+        // cartelle e file di servizio di Electron e Python
+        if nome.starts_with('.') || nome == "win-unpacked" || nome == "__pycache__" || nome.starts_with("builder-") { continue }
+        if p.is_file() {
+            if nuovo(&p) { v.push((nome, p.clone(), p.metadata().map(|m| m.len()).unwrap_or(0))) }
+            continue;
+        }
+        let mut f = vec![];
+        tutti(&p, &mut f, 0);
+        let z = dir.join(format!(".{nome}.zip"));
+        if !f.iter().any(|x| nuovo(x)) || f.iter().filter_map(|x| x.metadata().ok()).map(|m| m.len()).sum::<u64>() > 6_000_000_000 { continue }
+        let fatto = (|| -> Result<u64> {
+            let mut w = zip::ZipWriter::new(std::io::BufWriter::new(std::fs::File::create(&z)?));
+            for x in &f {
+                w.start_file(x.strip_prefix(&u)?.to_string_lossy().replace('\\', "/"), zip::write::SimpleFileOptions::default().large_file(true))?;
+                std::io::copy(&mut std::fs::File::open(x)?, &mut w)?;
+            }
+            w.finish()?;
+            Ok(z.metadata()?.len())
+        })();
+        if let Ok(b) = fatto { v.push((format!("{nome}.zip"), z, b)) }
+    }
     v.sort();
     v
 }
@@ -421,7 +444,11 @@ mod prove {
         let ora = SystemTime::now();
         esegui(vec![passo(&py, &["main.py"])], &d, Default::default(), Duration::from_secs(60), |x| t.lock().unwrap().push_str(&x)).await.unwrap();
         assert!(t.lock().unwrap().contains("ciao è"));
-        assert_eq!(risultati(&d, ora)[0].0, "r.png");
+        std::fs::create_dir_all(d.join("uscita/gioco/dati")).unwrap();
+        std::fs::write(d.join("uscita/gioco/dati/a.bin"), "x").unwrap();
+        let r = risultati(&d, ora);
+        assert_eq!(r.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["gioco.zip", "r.png"]);
+        assert_eq!(zip::ZipArchive::new(std::fs::File::open(&r[0].1).unwrap()).unwrap().by_index(0).unwrap().name(), "gioco/dati/a.bin");
         assert!(esegui(vec![passo(&py, &["-c", "raise SystemExit(3)"])], &d, Default::default(), Duration::from_secs(60), |_| {}).await.unwrap_err().to_string().contains("(3)"));
         // lo stop chiude anche i processi figli
         let n = Arc::new(Notify::new());

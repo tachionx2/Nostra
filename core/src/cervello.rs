@@ -824,7 +824,9 @@ impl Cervello {
             };
             let esito = futures_util::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(f)).await.unwrap_or_else(|_| Err(anyhow!("errore interno")));
             let mut creati = vec![];
-            for (n, q, b) in programmi::risultati(&dir, ora).into_iter().take(40) {
+            let d3 = dir.clone();
+            let trovati = tokio::task::spawn_blocking(move || programmi::risultati(&d3, ora)).await.unwrap_or_default();
+            for (n, q, b) in trovati.into_iter().take(40) {
                 // Solo i file utili da aprire o scaricare; il resto rimane nella cartella sul PC.
                 if b == 0 || b > 1_500_000_000 { continue }
                 let nome = n.rsplit('/').next().unwrap_or(&n).to_string();
