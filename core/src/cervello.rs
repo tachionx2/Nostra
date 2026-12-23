@@ -1106,7 +1106,7 @@ impl Cervello {
         } else if RETI.contains(&rete) {
             sis += "\n\nLa ricerca non ha dato risultati: dillo all'utente e non citare articoli a memoria.";
         }
-        if solo { sis += "\n\nRispondi SOLO con le informazioni presenti nelle fonti. Se la risposta non c'è, scrivi esattamente \"Non trovo questa informazione nei documenti.\" e niente altro."; }
+        if solo { sis += "\n\nRispondi SOLO con le informazioni presenti nelle fonti. Se la domanda è breve o generica, riporta ciò che le fonti dicono su quell'argomento. Se la risposta non c'è, scrivi esattamente \"Non trovo questa informazione nei documenti.\" e niente altro."; }
 
         // Storia recente, entro lo spazio disponibile (una metà del contesto per ogni richiesta).
         let spazio = (m.contesto as usize / 2).saturating_sub(if compito == "chat" { 1500 } else { m.contesto as usize / 6 }) * 3;
