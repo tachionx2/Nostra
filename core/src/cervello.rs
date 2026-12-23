@@ -1091,7 +1091,10 @@ impl Cervello {
             let (mut f, mute) = fonti::in_rete(&self.http, rete, &orig, q.trim(), self.db.impostazione("searxng")).await;
             if f.is_empty() { v.di(json!({"avviso": format!("Nessun risultato in rete{}", if mute.is_empty() { String::new() } else { format!(" (non rispondono: {})", mute.join(", ")) })})); }
             // Senza scheda grafica molte fonti rallenterebbero ogni domanda.
-            if auto { f.truncate(if video_gb() >= 6 { 8 } else { 4 }); }
+            if auto && video_gb() < 6 {
+                f.truncate(if rete == "notizie" { 5 } else { 3 });
+                for x in f.iter_mut() { x["testo"] = s(x, "testo").chars().take(700).collect::<String>().into(); }
+            }
             elenco.extend(f);
         }
         if !elenco.is_empty() {

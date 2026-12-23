@@ -29,7 +29,7 @@ static OGGETTI: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| [
     (r"\bprogramma (per )?windows\b|\bprogramma\b.{0,30}\b(finestr\w*|desktop|pc)\b|\binterfaccia grafica\b|\bgui\b|\btkinter\b|\bpyside\b|\bpyqt\b|\bexe\b|\beseguibile\b", "python"),
     (r"\bpython\b|\bscript\b|\bfunzione che\b|\balgoritmo\b|\bprogramma\b|\bsoftware\b", "codice"),
     (r"\b(metalen\w*|metasuperfic\w*|metasurface\w*|plasmon\w*|plasm[ai]\b|reticol\w*|diffratt\w*|diffrazion\w*|fresnel|guida d'onda|mie\b|multistrat\w*|orbita\w*|equazion\w* differenzial\w*|circuit\w*|filtro (rc|lc|rlc)|cinetic\w*|reazion\w*|trave\b|integrale|spettro|grafico|traiettori\w*|campo (elettric|magnetic)\w*|decadiment\w*|fusione nuclear\w*)", "scienza"),
-    (r"\bapp\b|\bapplicazione\b|\bapplicativo\b", "web"),
+    (r"\bapp\b|\bapplicazione\b|\bapplicativo\b|\bgestionale\b|\bpiattaforma\b|\bdashboard\b|\bcruscotto\b|\bsistema\b.{0,30}\b(gesti\w*|prenota\w*|magazzino|ordini|clienti|fatture)\b", "web"),
 ].into_iter().map(|(p, t)| (r(p), t)).collect());
 
 /// Tipo di progetto da creare da soli, se la richiesta è di costruire qualcosa. "3d" vuol dire mesh da testo.
@@ -53,7 +53,7 @@ pub fn incerto(testo: &str) -> bool {
     t.split_whitespace().count() > 3 && !DOMANDA.is_match(&t) && COSTRUIRE.is_match(&t) && !MEDIA.is_match(&t) && !TESTI.is_match(&t)
 }
 pub const SCELTE: &[&str] = &["chat", "web", "codice", "scienza", "cad", "android", "python"];
-pub const CHIEDI_TIPO: &str = "Classify the request. chat = text, ideas, explanation. web = website, browser app or game. codice = script or source code. scienza = scientific or engineering calculation or simulation. cad = mechanical part. android = phone app. python = desktop program with windows. Reply with one word only.";
+pub const CHIEDI_TIPO: &str = "Classify the request. Examples: Crea un piano di allenamento = chat. Progetta una lezione di storia = chat. Costruisci un registro delle spese = web. Realizza un convertitore di file = codice. Simula il traffico in una città = scienza. chat = text, ideas, explanation. web = website, browser app or game. codice = script or source code. scienza = scientific or engineering calculation or simulation. cad = mechanical part. android = phone app. python = desktop program with windows. Reply with one word only.";
 
 re!(ARTICOLI, r"\b(paper|articol[oi] scientific\w*|pubblicazion\w*|letteratura scientific\w*|arxiv|pubmed|stato dell'arte|studi (recenti|clinici|scientifici)|studio clinico|meta-?analisi|evidenz\w* scientific\w*|peer.?review\w*|doi)\b");
 re!(ATTUALE, r"\b(notizi\w*|news|ultim'ora|ultime (novità|notizie)|aggiornament\w* (su|sul|sulla|sulle|dal)|oggi|ieri|stamattina|questa settimana|questo mese|attualmente|in questo momento|quotazion\w*|in borsa|mercat[oi]|geopolitic\w*|elezion\w*|guerra in|guerra tra|202[6-9]|crisi|inflazione|tassi)\b");
@@ -76,6 +76,11 @@ pub fn ricerca(testo: &str) -> &'static str {
 pub fn ragiona(testo: &str) -> bool {
     re!(DIFFICILE, r"\b(dimostra\w*|ottimizza\w*|passo (dopo|per) passo|risolvi|analizza a fondo|ragiona\w*|confronta\w* .* e |teorema|deriva l'equazione|prove that)\b");
     DIFFICILE.is_match(&testo.to_lowercase())
+}
+/// Parole da cercare nelle notizie; vuoto = prime pagine.
+pub fn tema_notizie(testo: &str) -> String {
+    const VIA: &str = " notizie notizia news ultime ultima ultimi oggi ieri adesso ora attualmente aggiornamenti aggiornate aggiornami dimmi dammi fammi trova cerca quali quale sono sulla sullo sugli sulle sull sul dalla dal della dello delle degli dell del dei nel nella nelle negli come vanno stanno cosa succede successo sta stanno accadendo principali più recenti questa questo settimana mese giorno per con una uno the latest today about che ci ";
+    testo.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|p| p.chars().count() > 2 && !VIA.contains(&format!(" {p} "))).take(8).collect::<Vec<_>>().join(" ")
 }
 pub fn indirizzi(testo: &str) -> Vec<String> {
     re!(LINK, r#"https?://[^\s<>"')\]]+"#);
@@ -128,7 +133,8 @@ mod prove {
             ("Crea un'immagine di un gioco da tavolo", None), ("fammi un video di un gatto", None), ("scrivi una email per presentare la mia app", None), ("scrivi un libro sui giochi", None), ("come si crea un gioco?", None),
             ("Ciao, come stai?", None), ("Traduci in inglese: crea un sito", None), ("spiega cos'è un plasma", None), ("scrivi una poesia sul mare", None),
         ] { assert_eq!(progetto(t), a, "{t}"); }
-        assert!(incerto("sviluppa un sistema per gestire le prenotazioni") && !incerto("Ciao come va oggi amico") && !incerto("crea un'immagine di un castello medievale"));
+        assert_eq!(progetto("Sviluppa un sistema che gestisce le prenotazioni di un ristorante"), Some("web"));
+        assert!(incerto("realizza un registro delle spese di casa") && !incerto("Ciao come va oggi amico") && !incerto("crea un'immagine di un castello medievale"));
     }
     #[test]
     fn sceglie_le_fonti() {
@@ -136,6 +142,10 @@ mod prove {
             ("Chi era Enrico Fermi?", "web"), ("Qual è la capitale della Francia?", "web"), ("Ciao, come ti chiami?", ""), ("Scrivi una poesia", ""), ("Qual è il mio nome?", ""), ("Traduci: oggi piove", "")] { assert_eq!(ricerca(t), a, "{t}"); }
         assert_eq!(ricerca(&format!("chi è costui? {}", "parola ".repeat(80))), "");
         assert_eq!(indirizzi("leggi https://arxiv.org/abs/1234.5, e poi (http://a.it/x)"), ["https://arxiv.org/abs/1234.5", "http://a.it/x"]);
+    }
+    #[test]
+    fn temi() {
+        for (t, a) in [("Quali sono le notizie di oggi sull'economia?", "economia"), ("Ultime notizie", ""), ("Come vanno i mercati oggi?", "mercati"), ("notizie sulla guerra in Ucraina", "guerra ucraina")] { assert_eq!(tema_notizie(t), a); }
     }
     #[test]
     fn nomi() {

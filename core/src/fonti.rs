@@ -305,8 +305,11 @@ pub async fn in_rete(h: &reqwest::Client, quale: &str, originale: &str, inglese:
         metti("Semantic Scholar", e);
         metti("DOAJ", f);
     } else if quale == "notizie" {
-        let g = url("https://news.google.com/rss/search", &[("q", originale), ("hl", "it"), ("gl", "IT"), ("ceid", "IT:it")]);
-        let b = url("https://www.bing.com/news/search", &[("q", originale), ("format", "rss"), ("setlang", "it")]);
+        let t = crate::automatico::tema_notizie(originale);
+        let recenti = format!("{t} when:3d");
+        let zona = [("hl", "it"), ("gl", "IT"), ("ceid", "IT:it")];
+        let g = if t.is_empty() { url("https://news.google.com/rss", &zona) } else { url("https://news.google.com/rss/search", &[&[("q", recenti.as_str())], &zona[..]].concat()) };
+        let b = url("https://www.bing.com/news/search", &[("q", if t.is_empty() { "ultime notizie" } else { &t }), ("format", "rss"), ("setlang", "it"), ("cc", "it"), ("qft", "sortbydate=\"1\"")]);
         let (g, b) = tokio::join!(async { rss(h, g?, "Google News").await }, async { rss(h, b?, "Bing News").await });
         if let Some(s) = searx.filter(|s| !s.is_empty()) { metti("SearXNG", searxng(h, &s, originale).await); }
         metti("Bing News", b);

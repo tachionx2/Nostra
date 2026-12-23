@@ -38,14 +38,14 @@ try:
     # tutto automatico: Nostra decide da sola dove cercare e che progetto creare
     for q in ("Chi era Enrico Fermi?", "Quali sono le notizie di oggi sull'economia?", "Riassumi in una frase https://arxiv.org/abs/1706.03762"):
         t = time.time(); v = api("chat_invia", testo=q, compito="auto", cerca="auto"); f = next((x["fonti"] for x in v if "fonti" in x), [])
-        print("AUTO", q, "->", {x["origine"] for x in f}, testo(v)[:200].replace("\n", " "), [x["avviso"] for x in v if "avviso" in x], f"{time.time()-t:.0f} s"); assert f
+        print("AUTO", q, "->", {x["origine"] for x in f}, testo(v)[:350].replace("\n", " "), [x["avviso"] for x in v if "avviso" in x], f"{time.time()-t:.0f} s"); assert f
     def fino_al_progetto(q):
         r = urllib.request.urlopen(urllib.request.Request(B + "api", json.dumps({"op": "chat_invia", "testo": q, "compito": "auto", "cerca": "auto"}).encode(), {"x-nostra": G}), timeout=600); c = g = None
         for l in r:
             x = json.loads(l); c = x.get("chat") or c; g = x.get("progetto") or g
             if g or x.get("fine"): break
         api("chat_ferma", id=c); r.close(); return g
-    for q, a in (("Crea un gioco di macchine", ["web"]), ("Sviluppa un sistema che gestisce le prenotazioni di un ristorante", ["web", "python", "codice", "android"])):
+    for q, a in (("Crea un gioco di macchine", ["web"]), ("Realizza un registro delle spese di casa", ["web", "python", "codice", "android"])):
         g = fino_al_progetto(q); print("AUTO progetto:", q, "->", g); assert g and g["tipo"] in a
     for q in ("paper", "notizie", "web"):
         v = api("chat_invia", testo="metalens achromatic visible", cerca=q); f = next((x["fonti"] for x in v if "fonti" in x), [])

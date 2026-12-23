@@ -129,7 +129,7 @@ jobs:
       - name: Schermate delle prove nel ramo foto-prove
         run: |
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -q --orphan foto-prove; git rm -rqf .; mkdir foto; cp f/*/* foto/; rm -rf f
+          git checkout -q --orphan foto-prove; git rm -rqf .; mkdir foto; cp f/*/* foto/ 2>/dev/null || exit 0; rm -rf f
           git add foto; git commit -qm "Schermate delle prove"; git push -qf origin foto-prove
 
   pubblica:
