@@ -230,7 +230,7 @@ pub fn piano(tipo: &str, azione: &str, dir: &Path, cerca: &dyn Fn(&str) -> Optio
         ("script", "esegui") => vec![passo(p, &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", &primo(dir, ".ps1").context("manca lo script main.ps1")?])],
         ("script", _) => vec![passo(p, &[&primo(dir, ".sh").context("manca lo script main.sh")?])],
         ("blender", "apri") => vec![libero(p, &[&u.join("modello.blend").to_string_lossy()])],
-        ("blender", _) => vec![passo(p, &["--background", "--factory-startup", "--python-exit-code", "1", "--python", "main.py"])],
+        ("blender", _) => vec![passo(p, &["--background", "--factory-startup", "--python-exit-code", "1", "--python", &dir.join("main.py").to_string_lossy()])],
         ("freecad", "apri") => {
             let vista = ["FreeCAD", "freecad"].iter().map(|n| p.with_file_name(format!("{n}{nome_exe}"))).find(|x| x.is_file()).unwrap_or(p);
             vec![libero(vista, &[&u.join("pezzo.FCStd").to_string_lossy()])]
@@ -289,7 +289,7 @@ pub async fn esegui(passi: Vec<Passo>, dir: &Path, ferma: Arc<Notify>, max: Dura
         di(format!("› {} {}\n", prog.file_name().unwrap_or_default().to_string_lossy(), p.arg.join(" ").replace(&*dir.to_string_lossy(), ".")));
         let mut c = Command::new(&prog);
         c.args(&p.arg).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true)
-            .env("NOSTRA_USCITA", dir.join("uscita")).env("PYTHONIOENCODING", "utf-8").env("PYTHONUTF8", "1").env("PYTHONUNBUFFERED", "1").env("DOTNET_CLI_TELEMETRY_OPTOUT", "1").env("DOTNET_NOLOGO", "1");
+            .env("PWD", dir).env("NOSTRA_USCITA", dir.join("uscita")).env("PYTHONIOENCODING", "utf-8").env("PYTHONUTF8", "1").env("PYTHONUNBUFFERED", "1").env("DOTNET_CLI_TELEMETRY_OPTOUT", "1").env("DOTNET_NOLOGO", "1");
         for k in ["NOSTRA_DIR", "NOSTRA_MOTORE", "NOSTRA_PORTA", "GH_TOKEN", "GITHUB_TOKEN"] { c.env_remove(k); }
         if let Some(b) = prog.parent().filter(|b| b.is_absolute()) {
             // I compilatori hanno bisogno delle librerie che stanno accanto a loro.

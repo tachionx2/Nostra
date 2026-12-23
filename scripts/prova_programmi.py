@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Esegue davvero i progetti di partenza con i programmi trovati sul PC.
 Uso: prova_programmi.py <Nostra> tipo:azione ...   (per esempio blender:esegui cpp:costruisci)"""
-import base64, json, os, subprocess, sys, tempfile, time, urllib.request
+import base64, functools, json, os, subprocess, sys, tempfile, threading, time, urllib.request
+print = functools.partial(print, flush=True)
 exe, D = os.path.abspath(sys.argv[1]), tempfile.mkdtemp()
 p = subprocess.Popen([exe], env={**os.environ, "NOSTRA_DIR": D, "NOSTRA_SENZA_BROWSER": "1"}, stdout=subprocess.DEVNULL)
 def api(op, **k):
@@ -26,7 +27,8 @@ try:
             f = {x["percorso"]: x["testo"] for x in api("sorgenti", progetto=pr)[0]["file"]}
             n, a, b = ("main.py", '"--prova" in sys.argv', "True") if tipo == "python" else ("main.js", 'process.argv.includes("--prova")', "true")
             assert a in f[n]; api("sorgente_salva", progetto=pr, percorso=n, testo=f[n].replace(a, b))
-        r = api("officina_esegui", progetto=pr, azione=az); fine = r[-1]
+        limite = threading.Timer(420, lambda: api("lavoro_ferma", chat=pr)); limite.start()  # niente attese infinite
+        r = api("officina_esegui", progetto=pr, azione=az); fine = r[-1]; limite.cancel()
         testo = "".join(x.get("d", "") for x in r)
         creati = {c["nome"]: c for c in fine.get("creati", [])}; ok = fine.get("esito") == "ok"
         attesi = ATTESI.get(tipo, []) if az == "esegui" else [".exe"] if os.name == "nt" else []
