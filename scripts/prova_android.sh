@@ -10,5 +10,13 @@ if [ $R = 0 ]; then
   adb forward tcp:9222 localabstract:webview_devtools_remote_$(adb shell pidof $N | tr -d '\r')
   python3 scripts/prova_webview.py; R=$?; sleep 2; foto 3-chat
 fi
+# Modello sul telefono: l'APK vero (arm64) nel telefono simulato, che traduce le istruzioni. Lento, quindi solo informativo.
+if [ $R = 0 ] && [ -n "$2" ]; then
+  adb uninstall $N; adb install -r "$2" && P=$(adb shell pm list packages io.github.tachionx2.nostra | cut -d: -f2 | tr -d '\r' | head -1)
+  adb shell pm grant $P android.permission.POST_NOTIFICATIONS; adb shell am start -W -n $P/io.github.tachionx2.nostra.MainActivity; sleep 25; foto 4-telefono
+  adb forward tcp:9222 localabstract:webview_devtools_remote_$(adb shell pidof $P | tr -d '\r')
+  timeout 900 python3 scripts/prova_locale.py && echo "MODELLO SUL TELEFONO: funziona" || echo "::warning::Modello sul telefono non provato nel simulatore"
+  foto 5-modello-telefono
+fi
 adb logcat -d | grep -E "AndroidRuntime|FATAL|chromium" | tail -60 > foto/diario.txt
 exit $R

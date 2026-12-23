@@ -9,6 +9,7 @@ for m in t.getmembers():
     n = os.path.basename(m.name)
     if n == "llama-server": n = "libllama-server.so"
     elif not (n.startswith("lib") and n.endswith(".so")): continue
+    elif n.endswith("-impl.so") and "server" not in n: continue  # altri programmi di llama.cpp, qui inutili
     x = t.extractfile(m)
     if x: open(os.path.join(d, n), "wb").write(x.read()); print(n)
 if not os.path.exists(os.path.join(d, "libllama-server.so")): sys.exit("manca llama-server")
