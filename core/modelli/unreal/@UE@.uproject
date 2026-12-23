@@ -1,0 +1,9 @@
+{
+  "FileVersion": 3,
+  "Category": "",
+  "Description": "@NOME@",
+  "Plugins": [
+    { "Name": "PythonScriptPlugin", "Enabled": true },
+    { "Name": "EditorScriptingUtilities", "Enabled": true }
+  ]
+}

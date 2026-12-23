@@ -1,0 +1,22 @@
+name: Costruisci
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  costruisci:
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: npm install --no-audit --no-fund
+      - run: npm run exe
+      - name: Pubblica i file pronti
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release view ultima >/dev/null 2>&1 || gh release create ultima --title "Ultima versione" --notes "File creati automaticamente"
+          gh release upload ultima uscita/* --clobber

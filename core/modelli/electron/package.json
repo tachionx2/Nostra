@@ -1,0 +1,24 @@
+{
+  "name": "@ID@",
+  "productName": "@FILE@",
+  "version": "1.0.0",
+  "description": "@NOME@",
+  "author": "Nostra",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "exe": "electron-builder --win portable --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "nostra.app.@ID@",
+    "directories": { "output": "uscita" },
+    "files": ["**/*", "!uscita", "!.github"],
+    "win": { "signAndEditExecutable": false },
+    "portable": { "artifactName": "@FILE@.exe" }
+  }
+}

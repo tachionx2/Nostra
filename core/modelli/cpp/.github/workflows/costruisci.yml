@@ -1,0 +1,20 @@
+name: Costruisci
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  costruisci:
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build && cmake --build build --config Release --parallel
+      - run: mkdir -p uscita && find build -name "@FILE@.exe" -exec cp {} uscita/ \;
+      - name: Pubblica i file pronti
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release view ultima >/dev/null 2>&1 || gh release create ultima --title "Ultima versione" --notes "File creati automaticamente"
+          gh release upload ultima uscita/* --clobber

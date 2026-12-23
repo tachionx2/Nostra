@@ -29,8 +29,8 @@ try:
         try: G = open(os.path.join(D, "gettone")).read(); urllib.request.urlopen(B, timeout=3); break
         except Exception:
             if p.poll() is not None: sys.exit("il programma si e' chiuso")
-    installa("qwen3.5-0.8b"); t = time.time()
-    r = testo(api("chat_invia", testo="Qual e' la capitale della Francia? Rispondi con una sola parola.")); print("risposta:", r, f"({time.time()-t:.1f} s)"); assert "arigi" in r
+    installa("qwen3.5-2b"); t = time.time()
+    r = testo(api("chat_invia", testo="Qual è la capitale della Francia?")); print("risposta:", r, f"({time.time()-t:.1f} s)"); assert "arigi" in r
     pr = api("progetto_salva", nome="FAQ", istruzioni="", solo_documenti=True)[0]["id"]
     api("documento_aggiungi", progetto=pr, nome="Garanzia", testo="Domanda: Quanto dura la garanzia?\nRisposta: La garanzia dura 37 mesi.", tipo="risposta")
     r = testo(api("chat_invia", progetto=pr, testo="Quanto dura la garanzia?")); print("documenti:", r); assert "37" in r

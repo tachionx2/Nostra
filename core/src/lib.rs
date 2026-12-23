@@ -5,6 +5,7 @@ pub mod codice;
 pub mod db;
 pub mod fonti;
 pub mod motori;
+pub mod programmi;
 pub mod rete;
 pub mod segreti;
 

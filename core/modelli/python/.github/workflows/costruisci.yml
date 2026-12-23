@@ -1,0 +1,22 @@
+name: Costruisci
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  costruisci:
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install -r requirements.txt pyinstaller
+      - run: pyinstaller --noconfirm --onefile --windowed --name "@FILE@" --distpath uscita main.py
+      - name: Pubblica i file pronti
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release view ultima >/dev/null 2>&1 || gh release create ultima --title "Ultima versione" --notes "File creati automaticamente"
+          gh release upload ultima uscita/* --clobber

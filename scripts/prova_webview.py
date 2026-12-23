@@ -6,7 +6,7 @@ def js(e):
     while True:
         m = json.loads(w.recv())
         if m.get("id") == n: return m["result"]["result"].get("value")
-js("document.querySelector('#comp textarea').value='Qual è la capitale della Francia? Rispondi con una parola.'; document.querySelector('#comp').requestSubmit()")
+js("document.querySelector('#comp textarea').value='Qual è la capitale della Francia?'; document.querySelector('#comp').requestSubmit()")
 for _ in range(60):
     time.sleep(2); t = js("document.querySelector('.mess[data-t] .md')?.innerText")
     if t and "arigi" in t: break

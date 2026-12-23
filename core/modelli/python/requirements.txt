@@ -1,0 +1,1 @@
+# una libreria per riga, per esempio: pyside6
