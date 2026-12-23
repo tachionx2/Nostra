@@ -7,7 +7,7 @@ permissions:
 jobs:
   avvii:
     runs-on: ubuntu-24.04
-    strategy: { fail-fast: false, matrix: { api: [31, 34] } }
+    strategy: { fail-fast: false, matrix: { api: [34], giro: [1, 2, 3, 4] } }
     steps:
       - uses: actions/checkout@v4
       - run: gh release download v0.1.14 -p "*.apk"
