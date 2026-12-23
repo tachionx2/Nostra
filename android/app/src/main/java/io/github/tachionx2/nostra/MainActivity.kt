@@ -8,6 +8,8 @@ import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -16,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.util.Base64
+import android.view.View
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -99,6 +102,7 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { web.evaluateJavascript("window.nostraIndietro?.()") { if (it != "true") moveTaskToBack(true) } }
         })
+        barre(resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
         accogli(intent)
         web.loadUrl("$SITO/index.html")
     }
@@ -138,9 +142,17 @@ class MainActivity : ComponentActivity() {
             "condividi" -> { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, m.getString("testo")), null)); fine() }
             "salva_file" -> fine(try { salva(m); JSONObject() } catch (e: Exception) { JSONObject().put("errore", "Non riesco a salvare: ${e.message}") })
             "notifica" -> { notifica(m.getString("titolo"), m.getString("testo")); fine() }
+            "tema" -> { ui.post { barre(m.optBoolean("scuro")) }; fine() }
             "pronta" -> { pronta = true; fine(); mandaLink(); chiediNotifiche() }
             else -> fine()
         }
+    }
+
+    /** Icone di sistema leggibili sullo sfondo di Nostra. */
+    private fun barre(scuro: Boolean) {
+        findViewById<View>(android.R.id.content).setBackgroundColor(if (scuro) 0xFF121516.toInt() else 0xFFF6F7F5.toInt())
+        @Suppress("DEPRECATION") run { window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT }
+        WindowCompat.getInsetsController(window, window.decorView).apply { isAppearanceLightStatusBars = !scuro; isAppearanceLightNavigationBars = !scuro }
     }
 
     private fun puoNotificare() = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
