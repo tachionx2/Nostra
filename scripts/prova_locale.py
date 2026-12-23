@@ -8,8 +8,9 @@ while True:
     m = next(x for x in op("modelli")[0]["modelli"] if x["id"] == "qwen3.5-0.8b"); s = m["scarico"]
     if s and s["errore"]: raise SystemExit(s["errore"])
     if m["installato"] and not s: break
-    time.sleep(4)
+    print('scarico', s and round(s['fatto'] / 1e6), 'MB'); time.sleep(5)
 print("modello installato"); t = time.time()
 js("window.__r='';__q({op:'chat_invia',testo:'Ciao, come ti chiami?'}).then(r=>{__r=r});0")
-while not (r := js("__r")): time.sleep(3); assert time.time() - t < 700, "troppo lento: " + str(js("JSON.stringify(__u||0).slice(-600)"))
+while not (r := js("__r")):
+    time.sleep(5); print(int(time.time() - t), "s", str(js("JSON.stringify(window.__u||0)"))[-160:]); assert time.time() - t < 700, "troppo lento: " + str(js("JSON.stringify(__u||0).slice(-600)"))
 r = json.loads(r); print("risposta dal telefono:", "".join(x.get("d", "") for x in r)[:300], r[-1], int(time.time() - t), "s"); assert r[-1].get("esito") == "ok"

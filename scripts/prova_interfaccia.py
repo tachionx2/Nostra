@@ -24,6 +24,7 @@ with sync_playwright() as pw:
     # progetto web + prova
     g.click("#menu"); g.click("[data-v=progetti]"); g.click("#np"); g.fill("#pn","Gioco"); g.select_option("#pt","web"); g.click("dialog .p"); g.wait_for_selector("#nc"); g.click("#nc"); g.fill("#comp textarea","crea una app web"); g.click("#inv"); 
     f=g.frame_locator("dialog iframe"); f.locator("h1").wait_for(timeout=10000); ok(f.locator("h1").inner_text()=="Ciao","app web provata da sola nel riquadro isolato"); g.click("dialog .fine button >> nth=0")
+    ok(g.evaluate("""()=>{const d=document.createElement('div');d.className='idee';d.innerHTML='<div class=sch><button class=p>x</button></div>';document.body.append(d);const c=getComputedStyle(d.querySelector('button'));const r=c.color!==c.backgroundColor;d.remove();return r}"""),"pulsante del primo avvio leggibile")
     # senza scegliere nulla: progetto, prova e correzione automatici
     g.click("#menu"); g.click("[data-v=nuova]"); g.fill("#comp textarea","Crea un gioco rotto"); g.click("#inv")
     try: f.get_by_text("Riparato").wait_for(timeout=25000); ok(True,"progetto creato, errore trovato e corretto da sola")
