@@ -14,7 +14,7 @@ fi
 if [ $R = 0 ] && [ -n "$2" ]; then
   adb uninstall $N; adb install -r "$2" && P=$(adb shell pm list packages io.github.tachionx2.nostra | cut -d: -f2 | tr -d '\r' | head -1)
   adb shell pm grant $P android.permission.POST_NOTIFICATIONS; adb shell am start -W -n $P/io.github.tachionx2.nostra.MainActivity; sleep 25; foto 4-telefono
-  adb forward tcp:9222 localabstract:webview_devtools_remote_$(adb shell pidof $P | tr -d '\r')
+  for i in $(seq 15); do Q=$(adb shell pidof $P | tr -d '\r'); [ -n "$Q" ] && adb forward tcp:9222 localabstract:webview_devtools_remote_$Q && curl -sf -m 5 http://127.0.0.1:9222/json > /dev/null && break; sleep 4; done
   timeout 900 python3 -u scripts/prova_locale.py && echo "MODELLO SUL TELEFONO: funziona" || echo "::warning::Modello sul telefono non provato nel simulatore"
   foto 5-modello-telefono
   adb shell ps -A | grep -iE 'nostra|llama'; adb shell cat /proc/meminfo | head -3
