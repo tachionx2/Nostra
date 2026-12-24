@@ -283,7 +283,7 @@ pub async fn pagina(indirizzo: &str) -> Result<Value> {
         let t = tokio::task::spawn_blocking(move || testo_da(nome, &b)).await??;
         let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
         ensure!(t.chars().count() > 40, "la pagina non contiene testo leggibile");
-        return Ok(json!({"titolo": titolo, "url": u.to_string(), "origine": "Pagina indicata", "testo": t.chars().take(12000).collect::<String>()}));
+        return Ok(json!({"titolo": titolo, "url": u.to_string(), "origine": "Pagina indicata", "testo": t.chars().take(12000).collect::<String>(), "testo_intero": t.chars().take(400_000).collect::<String>()}));
     }
     bail!("troppi rinvii")
 }

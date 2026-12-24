@@ -21,6 +21,17 @@ with sync_playwright() as pw:
     ok("#g=" not in g.url,"gettone tolto dall'indirizzo")
     g.fill("#comp textarea","Prova **grassetto** e $E=mc^2$\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```python\nprint(1)\n```\n<img src=x onerror=alert(1)>"); g.click("#inv"); g.wait_for_selector("[data-copia-m]",timeout=20000)
     h=g.inner_html(".mess[data-t] .md"); ok("katex" in h and "<table>" in h and "cod" in h and "<img" not in h,"formule, tabelle, codice e sicurezza HTML"); g.screenshot(path="foto/s2.png")
+    # menu Scarica: tutti i formati, e il PDF stampa solo il documento
+    try:
+        import pypdf
+        g.locator("[data-word]").last.click(); voci=g.locator("dialog[open] [data-fo]").all_inner_texts(); ok(len(voci)==7 and "PowerPoint" in voci[2] and "Excel" in voci[3],"menu Scarica con 7 formati")
+        with g.expect_download() as d: g.click("dialog[open] [data-fo] >> nth=3")
+        d.value.save_as("foto/risposta.xlsx"); import openpyxl; ok(d.value.suggested_filename.endswith(".xlsx") and openpyxl.load_workbook("foto/risposta.xlsx").active.max_row>=2,"Excel scaricato dalla risposta: "+d.value.suggested_filename)
+        g.locator("[data-word]").last.click(); g.click("dialog[open] [data-fo] >> nth=1"); g.wait_for_selector("#foglio .carta"); g.screenshot(path="foto/s2b.png")
+        g.emulate_media(media="print"); g.pdf(path="foto/risposta.pdf",format="A4"); g.emulate_media(media="screen")
+        tp=" ".join(x.extract_text() for x in pypdf.PdfReader("foto/risposta.pdf").pages); ok("Stampa o salva" not in tp and "Scrivi" not in tp and len(tp)>40,"PDF con il solo documento: %d caratteri"%len(tp))
+        ok(g.evaluate("window.nostraIndietro()") is True and g.locator("#foglio").count()==0,"Indietro chiude l'anteprima")
+    except Exception as e: ok(False,"scarica "+str(e)[:300])
     # progetto web + prova
     g.click("#menu"); g.click("[data-v=progetti]"); g.click("#np"); g.fill("#pn","Gioco"); g.select_option("#pt","web"); g.click("dialog .p"); g.wait_for_selector("#nc"); g.click("#nc"); g.fill("#comp textarea","crea una app web"); g.click("#inv"); 
     f=g.frame_locator("dialog iframe"); f.locator("h1").wait_for(timeout=10000); ok(f.locator("h1").inner_text()=="Ciao","app web provata da sola nel riquadro isolato"); g.click("dialog .fine button >> nth=0")
@@ -31,7 +42,8 @@ with sync_playwright() as pw:
         f.get_by_text("Prova allegra").wait_for(timeout=30000); ok(True,"brano composto; nota sbagliata trovata e corretta da sola")
         with g.expect_download() as d: g.click("dialog .fine .ex >> text=MID")
         d.value.save_as("foto/brano.mid"); m=mido.MidiFile("foto/brano.mid"); n=[x for t in m.tracks for x in t if x.type=="note_on"]
-        ok(len(m.tracks)==4 and len(n)==19 and abs(m.length-4.0)<0.05 and {x.channel for x in n}=={0,1,9} and any(x.type=="program_change" and x.program==33 for t in m.tracks for x in t),f"file MIDI valido: {len(m.tracks)} tracce, {len(n)} note, {m.length:.2f} s")
+        ritardo=[sum(y.time for y in t[:i+1]) for t in m.tracks for i,x in enumerate(t) if x.type=="note_on" and x.note==62][0]
+        ok(len(m.tracks)==5 and len(n)==22 and abs(ritardo-317)<3 and abs(m.length-4.0)<0.05 and {x.channel for x in n}=={0,1,9} and any(x.type=="program_change" and x.program==33 for t in m.tracks for x in t),f"file MIDI valido: {len(m.tracks)} tracce, {len(n)} note, {m.length:.2f} s")
         with g.expect_download() as d: g.click("dialog .fine .ex >> text=WAV")
         d.value.save_as("foto/brano.wav"); w=wave.open("foto/brano.wav"); c=array.array("h",w.readframes(w.getnframes())); picco=max(abs(x) for x in c)
         ok(w.getframerate()==44100 and w.getnchannels()==2 and 5<w.getnframes()/44100<6 and 3000<picco<32767 and max(abs(x) for x in c[-2000:])<400,f"file WAV valido: {w.getnframes()/44100:.1f} s, picco {picco}")
@@ -42,6 +54,17 @@ with sync_playwright() as pw:
     import docx as leggi_docx
     r=g.evaluate("""async()=>{const m=await import('./documento.js');const b=m.docx('# Trattato\\n\\nTesto **forte** con nome_file_x.\\n\\n- uno\\n- due\\n\\n| A | B |\\n|---|---|\\n| 1 | 2 |','T');return Array.from(new Uint8Array(await b.arrayBuffer()))}""")
     open("foto/prova.docx","wb").write(bytes(r)); dd=leggi_docx.Document("foto/prova.docx"); ok(dd.paragraphs[0].style.name=="Heading 1" and "nome_file_x" in dd.paragraphs[1].text and dd.tables[0].rows[1].cells[1].text=="2","documento Word valido")
+    # gli altri formati, letti con i programmi veri
+    import openpyxl, pptx as leggi_pptx, pypdf, io
+    from odf.opendocument import load as leggi_odt
+    from odf import text as odf_text, teletype
+    TESTO="# Relazione\n\nIntroduzione con **grassetto**.\n\n## Dati\n\n- primo punto\n- secondo punto\n\n| Voce | Costo | Quota |\n|---|---|---|\n| A | 1.234,50 | 25% |\n| B | 10 | 75% |\n| Totale | =SUM(B2:B3) | |\n\n## Fine\n\nFormula $E=mc^2$ e testo finale."
+    fb=g.evaluate("""async t=>{const m=await import('./documento.js'),o={};for(const k of ['odt','xlsx','pptx'])o[k]=Array.from(new Uint8Array(await m[k](t,'Relazione').arrayBuffer()));return o}""",TESTO)
+    for k,v in fb.items(): open("foto/prova."+k,"wb").write(bytes(v))
+    fo=openpyxl.load_workbook("foto/prova.xlsx").active; ok([c.value for c in fo[2]]==["A",1234.5,0.25] and fo["B4"].value=="=SUM(B2:B3)","foglio Excel valido, con numeri e formula")
+    pr=leggi_pptx.Presentation("foto/prova.pptx"); tt=[[sh.text_frame.text for sh in sl.shapes if sh.has_text_frame] for sl in pr.slides]; ok(len(tt)==3 and tt[1][0]=="Dati" and "primo punto" in tt[1][1],"presentazione PowerPoint valida: %d diapositive"%len(tt))
+    od=leggi_odt("foto/prova.odt"); ok([teletype.extractText(h) for h in od.getElementsByType(odf_text.H)]==["Relazione","Dati","Fine"],"documento LibreOffice valido")
+
     ok(g.evaluate("""()=>{const d=document.createElement('div');d.className='idee';d.innerHTML='<div class=sch><button class=p>x</button></div>';document.body.append(d);const c=getComputedStyle(d.querySelector('button'));const r=c.color!==c.backgroundColor;d.remove();return r}"""),"pulsante del primo avvio leggibile")
     # senza scegliere nulla: progetto, prova e correzione automatici
     g.click("#menu"); g.click("[data-v=nuova]"); g.fill("#comp textarea","Crea un gioco rotto"); g.click("#inv")

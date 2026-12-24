@@ -401,10 +401,13 @@ impl Cervello {
             "documento_aggiungi" => {
                 let p = s(&r, "progetto").to_string();
                 self.progetto(chi, &p, true)?;
-                let nome = obbligo(&r, "nome", 200)?.to_string();
+                let nome = if s(&r, "link").is_empty() { obbligo(&r, "nome", 200)?.to_string() } else { s(&r, "link").trim_start_matches("https://").trim_start_matches("http://").chars().take(120).collect() };
                 let me = self.clone();
                 // Leggere un PDF può richiedere tempo: non deve bloccare le altre richieste.
-                let (t, tipo) = if r["file"].is_string() {
+                let (t, tipo) = if !s(&r, "link").is_empty() {
+                    let x = fonti::pagina(s(&r, "link")).await.map_err(|e| anyhow!("non riesco a leggere la pagina: {e}"))?;
+                    (format!("Fonte: {}\n\n{}", s(&x, "url"), s(&x, "testo_intero")), "documento")
+                } else if r["file"].is_string() {
                     let dati = std::fs::read(self.file_di(chi, s(&r, "file"))?.1)?;
                     let n = nome.clone();
                     (tokio::task::spawn_blocking(move || fonti::testo_da(&n, &dati)).await??, "documento")
@@ -1113,7 +1116,7 @@ impl Cervello {
         }
 
         // Istruzioni, documenti, ricerca.
-        let mut sis = String::from("Sei Nostra, un assistente AI personale. Rispondi nella lingua dell'utente, con precisione e senza inventare: se non sai qualcosa, dillo. Per medicina, diritto e denaro indica i limiti della risposta e quando serve un professionista. Per le formule usa LaTeX tra $ e $$.");
+        let mut sis = String::from("Sei Nostra, un assistente AI personale. Rispondi nella lingua dell'utente, con precisione e senza inventare: se non sai qualcosa, dillo. Per medicina, diritto e denaro indica i limiti della risposta e quando serve un professionista. Per le formule usa LaTeX tra $ e $$. L'utente può scaricare ogni tua risposta come Word, PDF, PowerPoint, Excel o LibreOffice con il pulsante Scarica: non dire mai che non puoi creare file. Se chiede una presentazione o delle slide, scrivi un titolo con # e poi una sezione ## per ogni diapositiva con pochi punti elenco brevi. Se chiede un foglio di calcolo, Excel o una tabella di dati, scrivi tabelle Markdown, con le formule in stile Excel (per esempio =SUM(B2:B5)) nelle celle da calcolare. Per testi lunghi come libri o trattati proponi prima l'indice e poi scrivi un capitolo completo per risposta.");
         sis += &format!(" Oggi è il {}.", data(adesso()));
         let mut elenco: Vec<Value> = vec![];
         let mut solo = false;
@@ -1148,7 +1151,7 @@ impl Cervello {
             if doi.as_ref().is_some_and(|d| u.contains(d.as_str())) { continue }
             v.di(json!({"stato": "leggo la pagina indicata"}));
             match fonti::pagina(&u).await {
-                Ok(mut x) => { let t: String = s(&x, "testo").chars().take(m.contesto as usize / 2).collect(); x["testo"] = t.into(); elenco.push(x) }
+                Ok(mut x) => { let t: String = s(&x, "testo").chars().take(m.contesto as usize / 2).collect(); x["testo"] = t.into(); if let Some(o) = x.as_object_mut() { o.remove("testo_intero"); } elenco.push(x) }
                 Err(e) => v.di(json!({"avviso": format!("Non riesco a leggere {u}: {e}")})),
             }
         }

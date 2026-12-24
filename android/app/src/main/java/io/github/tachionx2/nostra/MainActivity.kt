@@ -16,6 +16,8 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.provider.MediaStore
 import android.util.Base64
 import android.view.View
@@ -142,6 +144,7 @@ class MainActivity : ComponentActivity() {
             "condividi" -> { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, m.getString("testo")), null)); fine() }
             "salva_file" -> fine(try { salva(m); JSONObject() } catch (e: Exception) { JSONObject().put("errore", "Non riesco a salvare: ${e.message}") })
             "notifica" -> { notifica(m.getString("titolo"), m.getString("testo")); fine() }
+            "stampa" -> { ui.post { runCatching { val n = m.optString("titolo").ifEmpty { "Nostra" }; (getSystemService(PRINT_SERVICE) as PrintManager).print(n, web.createPrintDocumentAdapter(n), PrintAttributes.Builder().build()) } }; fine() }
             "tema" -> { ui.post { barre(m.optBoolean("scuro")) }; fine() }
             "pronta" -> { pronta = true; fine(); mandaLink(); chiediNotifiche() }
             else -> fine()
