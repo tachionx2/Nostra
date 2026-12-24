@@ -143,5 +143,5 @@ jobs:
         with: { path: file }
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          mkdir u; cp file/windows/Nostra.exe file/apk/Nostra*.apk u/; (cd u && sha256sum * > impronte.txt)
+          mkdir u; cp file/windows/Nostra.exe file/apk/Nostra*.apk u/; (cd u && zip -q -9 Nostra-PC.zip Nostra.exe && sha256sum * > impronte.txt)
           gh release create "v0.1.${{ github.run_number }}" u/* --target "$GITHUB_SHA" --title "Nostra 0.1.${{ github.run_number }}" --notes-file NOTE.md
