@@ -1,25 +1,31 @@
 {
   "motori": {
     "llama": {
-      "versione": "b13687",
+      "versione": "b13689",
       "file": {
         "windows-x64": {
-          "nome": "llama-b13687-bin-win-vulkan-x64.zip",
-          "byte": 31166723,
-          "sha256": "1e8974812280cc88e74b45f915d25539bf34714f842bf0fd755d52911b4c20ea",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13687/llama-b13687-bin-win-vulkan-x64.zip"
+          "nome": "llama-b13689-bin-win-vulkan-x64.zip",
+          "byte": 31168276,
+          "sha256": "3511cbf8e60bcaa85bc11d5ad52ac5f1524992f76ff96f260975c1d8215c00f5",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13689/llama-b13689-bin-win-vulkan-x64.zip"
         },
         "linux-x64": {
-          "nome": "llama-b13687-bin-ubuntu-x64.tar.gz",
-          "byte": 24819561,
-          "sha256": "bfae251518d7ac97e16a2c5abc24875890176c5af345fe25701f31cf1cc3677e",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13687/llama-b13687-bin-ubuntu-x64.tar.gz"
+          "nome": "llama-b13689-bin-ubuntu-x64.tar.gz",
+          "byte": 24821379,
+          "sha256": "f84fd92b0566fde76df8951272fa713927506731fb66cfcd00d5c975467a668f",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13689/llama-b13689-bin-ubuntu-x64.tar.gz"
+        },
+        "linux-x64-vulkan": {
+          "nome": "llama-b13689-bin-ubuntu-vulkan-x64.tar.gz",
+          "byte": 29510654,
+          "sha256": "83cf4b986f4c8d05b0318ed838b5175612177a0aebcaa277c7bf457f46ae5b8c",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13689/llama-b13689-bin-ubuntu-vulkan-x64.tar.gz"
         },
         "android-arm64": {
-          "nome": "llama-b13687-bin-android-arm64.tar.gz",
-          "byte": 88995807,
-          "sha256": "444570bd77a4e816a1ec28beba697640fb734a0d3ec77c456bb9c129c37e8ca0",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13687/llama-b13687-bin-android-arm64.tar.gz"
+          "nome": "llama-b13689-bin-android-arm64.tar.gz",
+          "byte": 89010576,
+          "sha256": "d801c98a18a0a1df39e5e8dc1cb5fc4f09b756ae84b1d80676f6113edcca8333",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13689/llama-b13689-bin-android-arm64.tar.gz"
         }
       }
     },
@@ -37,6 +43,12 @@
           "byte": 35524816,
           "sha256": "563bd9f8a4ee190fb132ae9b3db35e2690203b95af89be33671d952cdd7ac60e",
           "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip"
+        },
+        "linux-x64-vulkan": {
+          "nome": "sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip",
+          "byte": 48886215,
+          "sha256": "ef01d5a1198d1a4cf838edfb9bf5eadf7d172887b363b750658b407f10f6b5c0",
+          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip"
         }
       }
     },
@@ -48,6 +60,12 @@
           "byte": 14131887,
           "sha256": "d6c70678635f5367f9aa93261e9310e7c0c327ca8395399cf2ef869ccc2e72ba",
           "url": "https://github.com/pwilkin/trellis.cpp/releases/download/v0.8.1/trellis-vulkan-windows-x64.zip"
+        },
+        "linux-x64": {
+          "nome": "trellis-cuda-linux-x64.tar.gz",
+          "byte": 715328705,
+          "sha256": "5257d222a7a4becb9a125aa80b24328f91da22987777d86b312bad4ab237edae",
+          "url": "https://github.com/pwilkin/trellis.cpp/releases/download/v0.8.1/trellis-cuda-linux-x64.tar.gz"
         }
       }
     }
