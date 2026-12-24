@@ -111,6 +111,9 @@ function main(replicad, params) { const { drawRoundedRectangle, makeCylinder } =
         apri("Calcolo"); g.wait_for_selector("dialog .fine .p",timeout=120000); t=f.locator("#o").inner_text(); ok("x**3/3" in t and "0.33" in t and f.locator("img").count()==1,"numpy, scipy, sympy e grafico: "+t[:160].replace("\n"," | ")); g.screenshot(path="foto/calcolo.png"); g.click("dialog .fine button >> nth=0")
     for v in ("modelli","persone","impostazioni","lavori","galleria"):
         g.click("#menu"); g.click(f"[data-v={v}]"); g.wait_for_timeout(900); g.screenshot(path=f"foto/v-{v}.png",full_page=False); ok(g.evaluate("document.documentElement.scrollWidth<=innerWidth"),v+" entra nello schermo")
+        if v=="modelli":
+            g.wait_for_selector("#m1 .sch"); t0=g.inner_text("#m0"); t1=g.inner_text("#m1"); ok("Scheda video rilevata" in t0 and "Consigliato" in t1 and "Troppo grande" in t1 and g.locator("#m1 .sch").count()>=20,"modelli: scheda video, giudizi e consigliati (%d modelli)"%g.locator("#m1 .sch").count())
+            g.locator("[data-tr]").first.click(); g.wait_for_selector("dialog[open] >> text=Installare comunque"); ok("Troppo grande per questo PC" in g.inner_text("dialog[open]"),"conferma prima di installare un modello troppo grande"); g.click("dialog[open] >> text=Annulla")
     g.click("#menu"); g.click("[data-v=persone]"); g.wait_for_timeout(500); g.click("[data-ag]"); g.wait_for_selector(".qr svg",timeout=15000); g.wait_for_timeout(300); g.screenshot(path="foto/s4.png")
     c2=b.new_context(viewport={"width":1280,"height":800},color_scheme="dark"); q=c2.new_page(); q.goto(url); q.wait_for_selector("#chatlista .voce"); q.click("#chatlista .voce >> nth=-1"); q.wait_for_timeout(900); q.screenshot(path="foto/s5.png")
     x=c2.new_page(); x.goto(url.split("#")[0].replace("127.0.0.1","localhost")); 

@@ -46,6 +46,9 @@ pub struct Modello {
     pub riferimenti: bool,
     #[serde(default)]
     pub adatto_a: Vec<String>,
+    /// Capacità particolari: "fine" (video con ultimo fotogramma), "da-immagine" (il video parte sempre da un'immagine).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra: Vec<String>,
     #[serde(default)]
     pub file: Vec<FileCat>,
     /// Presente se il modello gira su un servizio in rete e non su questo dispositivo.

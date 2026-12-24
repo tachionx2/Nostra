@@ -574,16 +574,19 @@ impl Cervello {
             // modelli
             "modelli" => {
                 let (sp, ram) = (self.spenti(), ram_totale());
+                let (video, sch) = if self.op.telefono { (0, Value::Null) } else { tokio::task::spawn_blocking(|| (video_gb(), scheda())).await? };
+                let cons: Vec<String> = if self.op.telefono { vec![] } else { automatico::consigliati(&self.catalogo(), ram, video, u64::MAX).into_iter().map(|m| m.id).collect() };
                 let sc = self.scarichi.lock().unwrap();
                 let v: Vec<Value> = self.catalogo().modelli.iter().filter_map(|m| {
                     let inst = self.motori.installato(m);
                     if !chi.admin() && (!inst || sp.contains(&m.id)) { return None; }
                     let d = sc.get(&m.id).map(|x| json!({"fatto": x.fatto.load(Ordering::Relaxed), "totale": x.totale.load(Ordering::Relaxed), "errore": *x.errore.lock().unwrap()}));
                     Some(json!({"id": m.id, "nome": m.nome, "tipo": m.tipo, "descrizione": m.descrizione, "byte": m.byte(), "ram_gb": m.ram_gb, "licenza": m.licenza, "adatto_a": m.adatto_a,
-                        "in_rete": m.remoto.as_ref().map(|x| &x.base), "installato": inst, "abilitato": !sp.contains(&m.id), "adatto_al_pc": if self.op.telefono { automatico::adatto_al_telefono(m, ram) } else { m.ram_gb <= ram + 1 }, "scarico": d, "acceso": self.motori.modello_acceso() == m.id}))
+                        "in_rete": m.remoto.as_ref().map(|x| &x.base), "installato": inst, "abilitato": !sp.contains(&m.id), "adatto_al_pc": if self.op.telefono { automatico::adatto_al_telefono(m, ram) } else { m.remoto.is_some() || automatico::giudizio(m, ram, video).0 != "troppo" },
+                        "giudizio": (!self.op.telefono && m.remoto.is_none()).then(|| { let g = automatico::giudizio(m, ram, video); json!({"livello": g.0, "testo": g.1}) }), "consigliato": cons.contains(&m.id), "scarico": d, "acceso": self.motori.modello_acceso() == m.id}))
                 }).collect();
                 let comp: serde_json::Map<String, Value> = COMPITI.iter().map(|c| (c.to_string(), json!({"scelto": self.db.impostazione(&format!("compito.{c}")), "usato": self.scegli(c, "", chi).ok().map(|m| m.id)}))).collect();
-                Ok(Esito::Uno(json!({"modelli": v, "compiti": comp, "spazio_libero": spazio_libero(&self.op.dir), "ram_gb": ram, "ram_libera": ram_libera()})))
+                Ok(Esito::Uno(json!({"modelli": v, "compiti": comp, "spazio_libero": spazio_libero(&self.op.dir), "ram_gb": ram, "ram_libera": ram_libera(), "video_gb": video, "scheda": sch["nome"]})))
             }
             "modelli_consigliati" => {
                 let (ram, video) = (ram_totale(), tokio::task::spawn_blocking(video_gb).await?);
@@ -641,7 +644,7 @@ impl Cervello {
                 let nome = obbligo(&r, "nome", 80)?;
                 let id: String = format!("mio-{}", nome.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect::<String>());
                 let byte: u64 = file.iter().map(|f| f.byte).sum();
-                let m = Modello { id: id.clone(), tipo: tipo.into(), nome: nome.into(), descrizione: "Aggiunto da te".into(), ram_gb: byte * 13 / 10 / 1_000_000_000 + 2, contesto: r["contesto"].as_u64().unwrap_or(16384).clamp(2048, 262144),
+                let m = Modello { id: id.clone(), extra: vec![], tipo: tipo.into(), nome: nome.into(), descrizione: "Aggiunto da te".into(), ram_gb: byte * 13 / 10 / 1_000_000_000 + 2, contesto: r["contesto"].as_u64().unwrap_or(16384).clamp(2048, 262144),
                     licenza: "da verificare nella pagina del modello".into(), argomenti: if tipo == "testo" { vec![] } else { vec!["--cfg-scale".into(), format!("{}", r["cfg"].as_f64().unwrap_or(1.0)), "--steps".into(), format!("{}", r["passi"].as_u64().unwrap_or(8).clamp(1, 100))] },
                     riferimenti: r["riferimenti"] == true, adatto_a: r["adatto_a"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).filter(|x| COMPITI.contains(x)).map(String::from).collect(), file, remoto: None };
                 let mut x: Vec<Modello> = self.db.impostazione("modelli_extra").and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
@@ -815,7 +818,7 @@ impl Cervello {
                 // Stesso servizio e stesso modello: si sostituisce, senza doppioni.
                 for x in v.iter().filter(|x| x.remoto.as_ref().is_some_and(|y| y.base == base && y.modello == modello)) { let _ = std::fs::remove_file(self.op.dir.join(format!("{}.segreto", x.id))); }
                 v.retain(|x| !x.remoto.as_ref().is_some_and(|y| y.base == base && y.modello == modello));
-                v.insert(0, Modello { id: id.clone(), tipo: "testo".into(), nome: nome.clone(), descrizione: format!("Servizio in rete: {host}. Quello che scrivi viene inviato lì."), ram_gb: 0, contesto: r["contesto"].as_u64().unwrap_or(32768).clamp(8192, 65536),
+                v.insert(0, Modello { id: id.clone(), extra: vec![], tipo: "testo".into(), nome: nome.clone(), descrizione: format!("Servizio in rete: {host}. Quello che scrivi viene inviato lì."), ram_gb: 0, contesto: r["contesto"].as_u64().unwrap_or(32768).clamp(8192, 65536),
                     licenza: "condizioni del servizio".into(), argomenti: vec![], riferimenti: false, adatto_a: COMPITI.iter().filter(|c| Self::tipo_di(c) == "testo").map(|c| c.to_string()).collect(), file: vec![], remoto: Some(Remoto { base, modello }) });
                 if !s(&r, "chiave").is_empty() { segreti::salva(&self.op.dir.join(format!("{id}.segreto")), s(&r, "chiave").as_bytes())?; }
                 self.db.imposta("modelli_rete", &serde_json::to_string(&v)?)?;
@@ -1107,6 +1110,14 @@ impl Cervello {
             if m.tipo == "3d" && rif.is_empty() {
                 let im = self.scegli("immagine", "", chi)?;
                 let i = self.crea(chi, r, conv, &format!("{testo}. Single object, full view, centered, plain white background, soft light"), "immagine", &im, &[], v).await?;
+                return self.crea(chi, r, conv, testo, compito, m, &[i], v).await.map(|_| ());
+            }
+            // Un modello video che parte sempre da un'immagine: senza allegato, il primo fotogramma lo crea il modello di immagini.
+            if m.tipo == "video" && rif.is_empty() && m.extra.iter().any(|x| x == "da-immagine") {
+                let im = self.scegli("immagine", "", chi).context("questo modello video parte da un'immagine: allegane una, oppure installa un modello di immagini")?;
+                let mut r2 = r.clone();
+                r2["larghezza"] = json!(r["larghezza"].as_u64().unwrap_or(832)); r2["altezza"] = json!(r["altezza"].as_u64().unwrap_or(480));
+                let i = self.crea(chi, &r2, conv, testo, "immagine", &im, &[], v).await?;
                 return self.crea(chi, r, conv, testo, compito, m, &[i], v).await.map(|_| ());
             }
             return self.crea(chi, r, conv, testo, compito, m, rif, v).await.map(|_| ());
@@ -1419,6 +1430,10 @@ impl Cervello {
                 let sec = r["secondi"].as_u64().unwrap_or(2).clamp(1, 5);
                 for x in ["--fps", "24", "--video-frames", &(sec * 24 + 1).to_string()] { a.push(x.into()); }
                 if let Some(i) = ingressi.first() { a.push("-i".into()); a.push(i.into()); }
+                // Con due immagini, la seconda è l'ultimo fotogramma (solo con i modelli che lo sanno fare).
+                if let Some(i) = ingressi.get(1) {
+                    if m.extra.iter().any(|x| x == "fine") { a.push("--end-img".into()); a.push(i.into()); } else { v.di(json!({"avviso": format!("{} non sa arrivare a un fotogramma finale: uso solo la prima immagine. Serve un modello video con primo e ultimo fotogramma.", m.nome)})); }
+                }
             } else {
                 for i in &ingressi { a.push("-r".into()); a.push(i.into()); }
             }
@@ -1540,12 +1555,40 @@ fn risorse() -> Value {
     std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
     s.refresh_cpu_usage();
     let temp = sysinfo::Components::new_with_refreshed_list().iter().filter_map(|c| c.temperature()).fold(0f32, f32::max);
-    json!({"ram_usata": s.used_memory(), "ram_totale": s.total_memory(), "cpu": s.global_cpu_usage().round(), "temperatura": (temp > 0.0).then_some(temp.round()), "gpu": gpu()})
+    json!({"ram_usata": s.used_memory(), "ram_totale": s.total_memory(), "cpu": s.global_cpu_usage().round(), "temperatura": (temp > 0.0).then_some(temp.round()), "gpu": Some(gpu()).filter(|g| !g.is_null()).unwrap_or_else(scheda)})
 }
 /// Memoria della scheda grafica in GB; 0 se non c'è o non è NVIDIA.
 fn video_gb() -> u64 {
-    static V: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *V.get_or_init(|| if cfg!(target_os = "android") { 0 } else { (gpu()["totale_mb"].as_u64().unwrap_or(0) + 512) / 1024 })
+    if cfg!(target_os = "android") { 0 } else { (scheda()["totale_mb"].as_u64().unwrap_or(0) + 512) / 1024 }
+}
+/// La scheda video di questo PC (nome e memoria), rilevata una volta: NVIDIA, AMD o Intel.
+fn scheda() -> Value {
+    static V: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    V.get_or_init(|| { let g = gpu(); if g.is_null() { altra_scheda() } else { g } }).clone()
+}
+/// Dalle righe "nome|byte di memoria" sceglie la scheda con più memoria dedicata.
+fn scheda_da_righe(t: &str) -> Value {
+    t.lines().filter_map(|l| { let (n, b) = l.trim().rsplit_once('|')?; let b: u64 = b.trim().parse().ok()?; (!n.trim().is_empty() && b >= 256 << 20).then(|| (n.trim().to_string(), b)) })
+        .max_by_key(|x| x.1).map(|(n, b)| json!({"nome": n, "totale_mb": b >> 20})).unwrap_or(Value::Null)
+}
+#[cfg(windows)]
+fn altra_scheda() -> Value {
+    use std::os::windows::process::CommandExt;
+    // Il valore a 64 bit del registro è l'unico affidabile oltre i 4 GB.
+    let ps = "Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0*' -ErrorAction SilentlyContinue | ForEach-Object { '{0}|{1}' -f $_.DriverDesc, [uint64]$_.'HardwareInformation.qwMemorySize' }";
+    match std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", ps]).creation_flags(0x0800_0000).output() { Ok(o) => scheda_da_righe(&String::from_utf8_lossy(&o.stdout)), Err(_) => Value::Null }
+}
+#[cfg(not(windows))]
+fn altra_scheda() -> Value {
+    // Linux: le schede AMD dichiarano la memoria in sysfs.
+    let mut righe = String::new();
+    for e in std::fs::read_dir("/sys/class/drm").into_iter().flatten().flatten() {
+        let d = e.path().join("device");
+        let Ok(b) = std::fs::read_to_string(d.join("mem_info_vram_total")) else { continue };
+        let nome = std::fs::read_to_string(d.join("product_name")).ok().filter(|x| !x.trim().is_empty()).unwrap_or_else(|| match std::fs::read_to_string(d.join("vendor")).unwrap_or_default().trim() { "0x1002" => "Scheda AMD", "0x8086" => "Scheda Intel", _ => "Scheda video" }.to_string());
+        righe += &format!("{}|{}\n", nome.trim(), b.trim());
+    }
+    scheda_da_righe(&righe)
 }
 fn gpu() -> Value {
     let mut c = std::process::Command::new("nvidia-smi");
@@ -1580,6 +1623,12 @@ fn energia(a: &str) -> Result<()> {
 #[cfg(test)]
 mod prove {
     use super::*;
+    #[test]
+    fn scheda_video_da_elenco() {
+        let v = scheda_da_righe("Microsoft Basic Display Adapter|0\r\nAMD Radeon RX 7800 XT|17163091968\r\nIntel(R) UHD Graphics 770|1073741824\r\n|\r\nrotto\r\n");
+        assert_eq!((v["nome"].as_str(), v["totale_mb"].as_u64()), (Some("AMD Radeon RX 7800 XT"), Some(16368)));
+        assert!(scheda_da_righe("Microsoft Basic Display Adapter|0\n").is_null());
+    }
     #[test]
     fn compiti() {
         for (t, a, c) in [("Crea un'immagine di un castello", false, "immagine"), ("fammi un video di un gatto", false, "video"), ("Traduci in inglese: ciao", false, "traduzione"),

@@ -148,19 +148,55 @@ pub fn nome_progetto(testo: &str) -> String {
     match c.next() { Some(a) => a.to_uppercase().chain(c).collect(), None => "Nuovo progetto".into() }
 }
 
+/// Come gira un modello su questo PC: "veloce", "medio", "lento" o "troppo", con la spiegazione per l'utente.
+/// RAM e memoria video in GB. È una stima prudente dalle dimensioni dei file: l'utente può installare comunque.
+pub fn giudizio(m: &Modello, ram: u64, video: u64) -> (&'static str, String) {
+    let (ram, video) = (ram as f64, video as f64);
+    let tot = m.byte() as f64 / 1e9;
+    if m.tipo == "testo" {
+        // Oltre ai pesi serve memoria per il testo in lavorazione.
+        let serve = tot * 1.15 + 1.2;
+        if video >= serve { return ("veloce", "Entra tutto nella scheda video: veloce".into()) }
+        if video >= 4.0 && video >= serve * 0.4 && serve <= video + ram - 4.0 { return ("medio", "In parte sulla scheda video e in parte in RAM: velocità media".into()) }
+        if serve <= ram - 3.0 {
+            return if tot <= 3.5 { ("medio", "Piccolo: risponde bene anche senza scheda video".into()) } else { ("lento", "Senza una scheda video adatta funziona, ma risponde lentamente".into()) }
+        }
+        return ("troppo", format!("Troppo grande per questo PC: servono circa {} GB tra scheda video e RAM", serve.ceil() + 3.0));
+    }
+    // Immagini, video e 3D: i pezzi del modello passano uno alla volta dalla scheda video, il resto aspetta in RAM.
+    let grande = m.file.iter().map(|f| f.byte).max().unwrap_or(0) as f64 / 1e9;
+    let entra = tot <= ram + video - 3.0;
+    if entra && video >= grande * 1.25 + 1.5 { return ("veloce", "Adatto a questa scheda video".into()) }
+    if entra && video >= 6.0 { return ("medio", "Entra a fatica nella scheda video: funziona, ma più lento".into()) }
+    if video < 6.0 && tot <= ram - 3.0 { return ("lento", "Senza scheda video è possibile ma molto lento: minuti per un'immagine, ore per un video".into()) }
+    ("troppo", format!("Troppo grande per questo PC: servono una scheda video da almeno {} GB e {} GB di RAM", ((grande * 1.1 + 1.5).ceil() as u64).max(6), (tot + 3.0 - (grande * 1.1 + 1.5).max(6.0)).ceil().max(8.0)))
+}
+
 /// I modelli migliori per questo PC: RAM e memoria video in GB, spazio libero in byte.
+/// Per ogni attività vince il più capace tra quelli che girano bene; uno che entra tutto nella scheda video vale più di uno più grande ma lento.
 pub fn consigliati(cat: &Catalogo, ram: u64, video: u64, liberi: u64) -> Vec<Modello> {
     let mut v: Vec<Modello> = vec![];
-    // Senza scheda grafica un modello grande risponde troppo lentamente.
-    let tetto = if video >= 12 { ram + 1 } else if video >= 6 { (ram + 1).min(17) } else { (ram + 1).min(12) };
-    let migliore = |tipo: &str, a: &str, max: u64| cat.modelli.iter().filter(|m| m.tipo == tipo && m.ram_gb <= max && m.adatto_a.iter().any(|x| x == a)).max_by_key(|m| (m.adatto_a.len(), m.ram_gb)).cloned();
-    if let Some(m) = migliore("testo", "chat", tetto) { v.push(m) }
-    if !v.iter().any(|m| m.adatto_a.iter().any(|a| a == "codice")) {
-        if let Some(m) = cat.modelli.iter().filter(|m| m.tipo == "testo" && m.ram_gb <= (ram + 1).min(17) && m.adatto_a.iter().any(|x| x == "codice")).max_by_key(|m| m.ram_gb).cloned() { v.push(m) }
-    }
-    if video >= 6 { if let Some(m) = migliore("immagine", "modifica", ram + 1) { v.push(m) } }
-    if video >= 8 { if let Some(m) = migliore("video", "video", ram + 1) { v.push(m) } }
-    if video >= 12 { if let Some(m) = migliore("3d", "3d", ram + 1) { v.push(m) } }
+    let voto = |m: &Modello, a: &str| -> f64 {
+        let gb = m.byte() as f64 / 1e9;
+        let peso = match giudizio(m, ram, video).0 {
+            "veloce" => 1.0,
+            // Un modello piccolo senza scheda video resta reattivo; uno grande diviso tra scheda e RAM molto meno.
+            "medio" if m.tipo == "testo" && video < 4 => 0.6,
+            "medio" => 0.3,
+            "lento" if m.tipo == "testo" && gb <= ram as f64 / 3.0 => 0.25,
+            "lento" if m.tipo == "testo" => 0.1,
+            _ => 0.0,
+        };
+        // Per programmare, a parità, meglio un modello nato per il codice.
+        // A parità di dimensioni vince il modello più versatile; i modelli con licenza solo non commerciale non si consigliano da soli.
+        if m.licenza.to_lowercase().contains("non-commercial") || m.licenza.to_lowercase().contains("non commerciale") { return 0.0 }
+        gb * peso * (1.0 + 0.03 * m.adatto_a.len() as f64) * if a == "codice" && m.adatto_a.len() > 3 { 0.85 } else { 1.0 }
+    };
+    let migliore = |tipo: &str, a: &str| cat.modelli.iter().filter(|m| m.tipo == tipo && m.remoto.is_none() && !m.id.starts_with("mio-") && m.adatto_a.iter().any(|x| x == a) && voto(m, a) > 0.0)
+        .max_by(|x, y| voto(x, a).total_cmp(&voto(y, a))).cloned();
+    if let Some(m) = migliore("testo", "chat") { v.push(m) }
+    if !v.iter().any(|m| m.adatto_a.iter().any(|a| a == "codice")) { if let Some(m) = migliore("testo", "codice") { v.push(m) } }
+    for (t, a) in [("immagine", "modifica"), ("video", "video"), ("3d", "3d")] { if let Some(m) = migliore(t, a) { v.push(m) } }
     let mut usati = 8_000_000_000;
     v.retain(|m| { let b = m.byte(); if usati + b < liberi { usati += b; true } else { false } });
     v
@@ -217,11 +253,42 @@ mod prove {
     }
     #[test]
     fn modelli_per_il_pc() {
-        let c: Catalogo = serde_json::from_str(include_str!("../catalogo.json")).unwrap();
+        // Un catalogo di prova con dimensioni realistiche (GB): non cambia quando il catalogo vero si aggiorna.
+        let voce = |id: &str, tipo: &str, a: &[&str], gb: &[f64]| serde_json::json!({"id": id, "tipo": tipo, "nome": id, "adatto_a": a, "file": gb.iter().map(|g| serde_json::json!({"nome": "f", "byte": (g * 1e9) as u64, "sha256": "", "url": ""})).collect::<Vec<_>>()});
+        let tutti = ["chat", "traduzione", "ricerca", "codice"];
+        let c: Catalogo = serde_json::from_value(serde_json::json!({"motori": {}, "modelli": [
+            voce("t2", "testo", &["chat"], &[1.3]), voce("t4", "testo", &["chat", "traduzione"], &[2.5]), voce("t9", "testo", &["chat", "traduzione"], &[5.6]), voce("t20", "testo", &tutti, &[11.6]),
+            voce("t27", "testo", &tutti, &[16.8]), voce("t120", "testo", &tutti, &[62.0]), voce("c7", "testo", &["codice"], &[4.7]), voce("c14", "testo", &["codice"], &[9.0]), voce("c32", "testo", &["codice"], &[19.9]),
+            voce("i4", "immagine", &["immagine", "modifica"], &[4.3, 2.5, 0.3]), voce("i9", "immagine", &["immagine", "modifica"], &[9.9, 5.0, 0.3]), voce("i20", "immagine", &["immagine", "modifica"], &[13.0, 9.4, 0.3]),
+            voce("v5", "video", &["video"], &[3.4, 3.9, 1.4]), voce("v14", "video", &["video"], &[9.6, 9.6, 3.9, 0.3]), voce("d4", "3d", &["3d"], &[2.5, 1.2, 2.5, 1.0])]})).unwrap();
         let n = |r, v, l: u64| consigliati(&c, r, v, l * 1_000_000_000).iter().map(|m| m.id.clone()).collect::<Vec<_>>();
-        assert_eq!(n(16, 0, 500), ["qwen3.5-4b", "qwen2.5-coder-7b"]);
-        assert_eq!(n(16, 8, 500), ["qwen3.5-9b", "qwen2.5-coder-7b", "flux2-klein-4b"]);
-        assert_eq!(n(32, 16, 500), ["qwen4-35b-a3b", "flux2-klein-4b", "wan2.2-5b", "trellis2-4b"]);
+        assert_eq!(n(16, 0, 500), ["t4", "c7"], "senza scheda video: piccoli e reattivi, niente immagini");
+        assert_eq!(n(16, 8, 500), ["t9", "c7", "i4", "v5", "d4"]);
+        assert_eq!(n(32, 12, 500), ["t9", "c14", "i4", "v5", "d4"]);
+        assert_eq!(n(32, 16, 500), ["t20", "i9", "v14", "d4"]);
+        assert_eq!(n(64, 24, 500), ["t27", "i20", "v14", "d4"]);
+        assert_eq!(n(128, 80, 500), ["t120", "i20", "v14", "d4"]);
+        assert_eq!(n(32, 16, 30), ["t20", "d4"], "poco spazio: solo ciò che entra");
         assert!(n(16, 0, 9).is_empty());
+        let g = |id: &str, r, v| giudizio(c.modelli.iter().find(|m| m.id == id).unwrap(), r, v).0;
+        assert_eq!((g("t27", 16, 0), g("t27", 32, 0), g("t27", 32, 12), g("t27", 32, 24)), ("troppo", "lento", "medio", "veloce"));
+        assert_eq!((g("v14", 16, 0), g("v14", 32, 0), g("v14", 32, 8), g("v14", 32, 16)), ("troppo", "lento", "medio", "veloce"));
+        assert!(giudizio(c.modelli.iter().find(|m| m.id == "t120").unwrap(), 16, 8).1.contains("servono circa"));
+    }
+}
+#[cfg(test)]
+mod catalogo_vero {
+    use super::*;
+    /// Il catalogo vero deve dare consigli sensati su PC molto diversi (qui si controlla solo che ci siano e che entrino).
+    #[test]
+    fn consigli_con_il_catalogo_vero() {
+        let c: Catalogo = serde_json::from_str(include_str!("../catalogo.json")).unwrap();
+        for (ram, video) in [(8, 0), (16, 0), (16, 8), (32, 12), (32, 16), (64, 24), (128, 48)] {
+            let v = consigliati(&c, ram, video, 2_000_000_000_000);
+            println!("{ram} GB RAM, {video} GB video: {:?}", v.iter().map(|m| format!("{} ({})", m.id, giudizio(m, ram, video).0)).collect::<Vec<_>>());
+            assert!(v.iter().any(|m| m.tipo == "testo"), "nessun modello di testo per {ram}/{video}");
+            assert!(v.iter().all(|m| giudizio(m, ram, video).0 != "troppo"));
+            assert_eq!(v.iter().any(|m| m.tipo == "video"), video >= 8, "video per {ram}/{video}");
+        }
     }
 }
