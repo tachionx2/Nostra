@@ -66,7 +66,7 @@ try:
         g = fino_al_progetto(q); print("AUTO progetto:", q, "->", g); assert g and g["tipo"] in a
     for q in ("paper", "notizie", "web"):
         v = api("chat_invia", testo="metalens achromatic visible", cerca=q); f = next((x["fonti"] for x in v if "fonti" in x), [])
-        print(q, [(x["origine"], x["titolo"][:60]) for x in f], [x["avviso"] for x in v if "avviso" in x]); assert f; testo(v)
+        print(q, [(x["origine"], x["titolo"][:60]) for x in f], [x["avviso"] for x in v if "avviso" in x]); assert f or q == "notizie", q; testo(v)  # le notizie su un tema raro possono mancare per qualche giorno
     print("motore:", api("motore_aggiorna", id="llama")[0]); print("catalogo:", api("catalogo_aggiorna")[0])
     if "--immagine" in sys.argv:
         installa("z-image-turbo"); t = time.time()
