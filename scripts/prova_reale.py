@@ -39,6 +39,11 @@ try:
     pl = api("progetto_salva", nome="Link", istruzioni="", solo_documenti=True)[0]["id"]
     v = api("documento_aggiungi", progetto=pl, link="https://arxiv.org/abs/1706.03762"); print("link:", str(v)[:200])
     r = testo(api("chat_invia", progetto=pl, testo="What is the title of the paper?")); print("dal link:", r[:200]); assert "ttention" in r, r
+    # un'opera lunga scritta in autonomia da un modello vero: indice, sezioni, controlli, file unico
+    t = time.time(); v = api("chat_invia", testo="Scrivi un manuale di 10 pagine sulla cura delle piante da appartamento", compito="auto", cerca="auto"); r = testo(v)
+    idf = next(x["file"] for x in v if "file" in x); doc = b"".join(base64.b64decode(x["b"]) for x in api("file_leggi", id=idf) if "b" in x).decode()
+    print("OPERA", r[:300].replace("\n", " "), "|", len(doc.split()), "parole,", doc.count("\n## "), "titoli,", f"{time.time()-t:.0f} s"); print(doc[:600])
+    assert len(doc.split()) > 1200 and doc.count("\n## ") >= 3, "opera troppo corta o senza capitoli"
     print("consigliati:", api("modelli_consigliati")[0])
     # tutto automatico: Nostra decide da sola dove cercare e che progetto creare
     for q in ("Chi era Enrico Fermi?", "Quali sono le notizie di oggi sull'economia?", "Riassumi in una frase https://arxiv.org/abs/1706.03762"):

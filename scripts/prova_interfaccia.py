@@ -32,6 +32,18 @@ with sync_playwright() as pw:
         tp=" ".join(x.extract_text() for x in pypdf.PdfReader("foto/risposta.pdf").pages); ok("Stampa o salva" not in tp and "Scrivi" not in tp and len(tp)>40,"PDF con il solo documento: %d caratteri"%len(tp))
         ok(g.evaluate("window.nostraIndietro()") is True and g.locator("#foglio").count()==0,"Indietro chiude l'anteprima")
     except Exception as e: ok(False,"scarica "+str(e)[:300])
+    # un libro intero scritto da sola, e un documento allegato alla chat
+    try:
+        g.fill("#comp textarea","Scrivi un romanzo breve di 24 pagine su una guardiana del faro"); g.click("#inv"); g.wait_for_selector("[data-le]",timeout=90000)
+        t=g.locator(".mess[data-t] .md").last.inner_text(); ok("Il faro di Marta" in t and "3 capitoli" in t,"libro scritto in autonomia: "+t.split("\n")[0][:90]); g.screenshot(path="foto/s2c.png")
+        t0=time.time(); g.locator("[data-le]").last.click(); g.wait_for_selector("#foglio .carta h2"); tt=g.inner_text("#foglio .carta"); ok("La tempesta" in tt and len(tt.split())>4500,"libro leggibile per intero: %d parole, aperto in %.1f s"%(len(tt.split()),time.time()-t0)); g.screenshot(path="foto/s2d.png"); g.evaluate("window.nostraIndietro()")
+        g.locator("[data-sd]").last.click()
+        with g.expect_download() as d: g.click("dialog[open] [data-fo] >> nth=0")
+        d.value.save_as("foto/libro.docx"); import docx as ld; dd=ld.Document("foto/libro.docx"); ok(d.value.suggested_filename=="Il faro di Marta.docx" and sum(len(x.text.split()) for x in dd.paragraphs)>4500,"libro scaricato in Word: "+d.value.suggested_filename)
+        open(D+"/nota.txt","w").write("La garanzia dura 24 mesi.")
+        with g.expect_file_chooser() as fc: g.click("#al")
+        fc.value.set_files(D+"/nota.txt"); g.wait_for_selector("#alleg span"); g.fill("#comp textarea","Quanto dura la garanzia?"); g.click("#inv"); g.wait_for_selector(".mess[data-t] .md >> text=Dura 24 mesi",timeout=30000); ok(True,"documento allegato alla chat usato come fonte")
+    except Exception as e: ok(False,"opere "+str(e)[:300])
     # progetto web + prova
     g.click("#menu"); g.click("[data-v=progetti]"); g.click("#np"); g.fill("#pn","Gioco"); g.select_option("#pt","web"); g.click("dialog .p"); g.wait_for_selector("#nc"); g.click("#nc"); g.fill("#comp textarea","crea una app web"); g.click("#inv"); 
     f=g.frame_locator("dialog iframe"); f.locator("h1").wait_for(timeout=10000); ok(f.locator("h1").inner_text()=="Ciao","app web provata da sola nel riquadro isolato"); g.click("dialog .fine button >> nth=0")
@@ -47,6 +59,8 @@ with sync_playwright() as pw:
         with g.expect_download() as d: g.click("dialog .fine .ex >> text=WAV")
         d.value.save_as("foto/brano.wav"); w=wave.open("foto/brano.wav"); c=array.array("h",w.readframes(w.getnframes())); picco=max(abs(x) for x in c)
         ok(w.getframerate()==44100 and w.getnchannels()==2 and 5<w.getnframes()/44100<6 and 3000<picco<32767 and max(abs(x) for x in c[-2000:])<400,f"file WAV valido: {w.getnframes()/44100:.1f} s, picco {picco}")
+        with g.expect_download(timeout=60000) as d: g.click("dialog .fine .ex >> text=MP3")
+        d.value.save_as("foto/brano.mp3"); mp=open("foto/brano.mp3","rb").read(); ok(mp[0]==0xFF and (mp[1]&0xE0)==0xE0 and 60000<len(mp)<200000,"file MP3 valido: %d byte"%len(mp))
         f.locator("#suona").dispatch_event("click"); g.wait_for_timeout(2500); ok(f.locator("#suona").inner_text()=="Ferma" and f.locator("#err").inner_text()=="","ascolto avviato: "+f.locator("#suona").inner_text()+" "+f.locator("#err").inner_text()+" "+f.locator("#tempo").inner_text()); g.screenshot(path="foto/musica.png"); f.locator("#suona").dispatch_event("click")
     except Exception as e: ok(False,"musica "+str(e)[:300])
     g.click("dialog .fine button >> nth=0")

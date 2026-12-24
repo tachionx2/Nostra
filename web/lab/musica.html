@@ -88,18 +88,25 @@ function wav(a) {
   const l = a.getChannelData(0), r = a.getChannelData(1); for (let i = 0; i < n; i++) { o.setInt16(44 + i * 4, Math.max(-1, Math.min(1, l[i])) * 32767, true); o.setInt16(46 + i * 4, Math.max(-1, Math.min(1, r[i])) * 32767, true) }
   return new Uint8Array(o.buffer);
 }
+async function mp3(a) {
+  const { Mp3Encoder } = await import("../lib/lamejs/lamejs.js"), enc = new Mp3Encoder(2, SR, 192), n = a.length, pezzi = [], K = 1152 * 40;
+  const i16 = c => { const f = a.getChannelData(c), o = new Int16Array(n); for (let i = 0; i < n; i++) o[i] = Math.max(-1, Math.min(1, f[i])) * 32767; return o }, l = i16(0), r = i16(1);
+  for (let i = 0; i < n; i += K) { const b = enc.encodeBuffer(l.subarray(i, i + K), r.subarray(i, i + K)); if (b.length) pezzi.push(new Uint8Array(b)); if (i % (K * 8) === 0) await new Promise(f => setTimeout(f)) }
+  const f = enc.flush(); if (f.length) pezzi.push(new Uint8Array(f));
+  const o = new Uint8Array(pezzi.reduce((s, p) => s + p.length, 0)); let k = 0; for (const p of pezzi) { o.set(p, k); k += p.length } return o;
+}
 const NOMI = Object.fromEntries(Object.entries(GM).map(([k, v]) => [v, k]).reverse());
 let brano, audio, ctx, sorg;
 const mmss = s => Math.floor(s / 60) + ":" + String(Math.round(s % 60)).padStart(2, "0");
 function disegna(cv, t, lung) { const w = cv.width = cv.clientWidth * 2, h = cv.height = 92, x = cv.getContext("2d"), n = t.ev.map(e => e.n), a = Math.min(...n), z = Math.max(...n) + 1; x.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--c4"); for (const e of t.ev) x.fillRect(e.t / lung * w, h - 6 - (e.n - a) / (z - a) * (h - 12), Math.max(2, e.d / lung * w - 1), 5) }
 attendi(async m => {
-  if (m.esporta && brano) { try { const d = m.esporta === "mid" ? midi(brano) : wav(audio ||= await suono(brano)); manda({ esportato: m.esporta, dati: d.buffer }, [d.buffer]) } catch (e) { manda({ errore: String(e.message || e) }) } return }
+  if (m.esporta && brano) { try { const d = m.esporta === "mid" ? midi(brano) : m.esporta === "mp3" ? await mp3(audio ||= await suono(brano)) : wav(audio ||= await suono(brano)); manda({ esportato: m.esporta, dati: d.buffer }, [d.buffer]) } catch (e) { manda({ errore: String(e.message || e) }) } return }
   if (typeof m.brano !== "string") return;
   try {
     brano = leggi(m.brano); audio = null; $("tit").textContent = brano.titolo; $("info").textContent = `${brano.bpm} battiti al minuto · ${brano.num}/${brano.den} · ${mmss(brano.sec)} · ${brano.tracce.reduce((a, t) => a + t.ev.length, 0)} note`;
     $("tracce").innerHTML = ""; for (const t of brano.tracce) { const d = document.createElement("div"); d.className = "t"; const b = document.createElement("b"), s = document.createElement("span"), c = document.createElement("canvas"); b.textContent = t.nome; s.textContent = (t.perc ? "batteria" : NOMI[t.prog] || "strumento " + t.prog) + " · " + t.ev.length + " note"; d.append(b, s, c); $("tracce").append(d); if (t.ev.length) disegna(c, t, brano.lung) }
     if (brano.parole) { const p = document.createElement("pre"); p.textContent = brano.parole; $("parole").replaceChildren(p) }
-    midi(brano); $("suona").disabled = false; manda({ fine: true, ok: true, formati: ["mid", "wav"], secondi: brano.sec, note: brano.tracce.reduce((a, t) => a + t.ev.length, 0), tracce: brano.tracce.length });
+    midi(brano); $("suona").disabled = false; manda({ fine: true, ok: true, formati: ["mid", "mp3", "wav"], secondi: brano.sec, note: brano.tracce.reduce((a, t) => a + t.ev.length, 0), tracce: brano.tracce.length });
   } catch (e) { $("err").textContent = "Errore nel brano: " + e.message; manda({ fine: true, ok: false, testo: String(e.message) }) }
 });
 $("suona").onclick = async () => {

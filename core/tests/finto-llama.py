@@ -15,12 +15,29 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200); self.end_headers()
         if not r.get("stream"):
             self.wfile.write(json.dumps({"choices": [{"message": {"content": "optical metasurface"}}]}).encode()); return
-        if "24 mesi" in sis: t = "Dura 24 mesi [1]."
+        if "You plan long written works" in sis: t = "TITLE: Il faro di Marta\nLANGUAGE: Italian\nSTYLE: Romanzo breve, tono caldo, terza persona al passato.\nFACTS:\n- Marta, 34 anni, guardiana del faro\n- Il faro si trova a Punta Secca\n- Il gatto si chiama Sale\nCHAPTERS:\n1. L'arrivo :: Marta arriva al faro.\n2. La tempesta :: Una notte di burrasca.\n3. Il mattino :: Il mare si calma."
+        elif "You plan the sections" in sis: t = "1. Prima parte :: Inizio del capitolo.\n2. Seconda parte :: Fine del capitolo."
+        elif "strict editor" in sis: t = "NO: il gatto si chiama Sale, non Pepe" if "Pepe" in ult else "OK"
+        elif "running summary" in sis: t = "Marta, guardiana del faro di Punta Secca, vive con il gatto Sale. " + "Finora ha affrontato gli eventi narrati nelle sezioni precedenti con calma e attenzione. " * 2
+        elif "author of a long work" in sis:
+            n = ult.count("rejected by the reviewer")
+            corta = "La tempesta" in ult.split("CURRENT CHAPTER")[1][:40] and "-> 1" in ult and n == 0
+            sbagliata = "Il mattino" in ult.split("CURRENT CHAPTER")[1][:40] and "-> 2" in ult and n == 0
+            base = "Marta salì la scala del faro di Punta Secca con il gatto %s alle calcagna, e ogni gradino aveva un suono diverso sotto i suoi passi numero %d. "
+            t = "Ecco la sezione:\n\n" + ("Troppo corta." if corta else "".join(base % ("Pepe" if sbagliata else "Sale", i) for i in range(34)))
+        elif "one language name" in sis: t = "English"
+        elif "glossaries for translators" in sis: t = "faro = lighthouse\nMarta = Marta"
+        elif "professional translator" in sis:
+            src = ult.split("TEXT:\n")[1]
+            t = "short" if "blocco difettoso" in src and getattr(H, "visto", 0) == 0 and not setattr(H, "visto", 1) else " ".join("EN_" + w for w in src.split())
+        elif "24 mesi" in sis: t = "Dura 24 mesi [1]."
         elif "Rispondi SOLO" in sis: t = "Non trovo questa informazione nei documenti."
         elif "gioco rotto" in ult and "compare questo errore" not in ult: t = "### FILE: index.html\n```html\n<h1>Rotto</h1><script>nonEsiste()</script>\n```\n"
         elif "compare questo errore" in ult and "brano.json" not in ult: t = "### FILE: index.html\n```html\n<h1>Riparato</h1>\n```\n"
         elif "brano" in ult and "stonato" in ult and "compare questo errore" not in ult: t = "### FILE: brano.json\n```json\n{\"tracce\": [{\"strumento\": \"pianoforte\", \"note\": [[\"H9\", 1]]}]}\n```\n"
         elif "brano" in ult: t = "### FILE: brano.json\n```json\n" + '{"titolo": "Prova allegra", "bpm": 120, "tempo": "4/4", "swing": 0.66, "tracce": [{"nome": "Conga", "strumento": "percussioni", "note": [["conga", 4], ["clave", 4]]}, {"nome": "Melodia", "strumento": "pianoforte", "note": [["C4", 0.5], ["D4", 0.5], ["E4", 1], ["G4", 1], ["C5", 1], ["E4 G4 C5", 2], ["-", 1], ["Sol4", 1]]}, {"nome": "Basso", "strumento": "basso", "note": [["C2", 2], ["G2", 2], ["C2", 4]]}, {"nome": "Ritmo", "strumento": "batteria", "note": [["cassa", 1], ["charleston", 1], ["rullante", 1], ["charleston", 1], ["cassa", 1], ["charleston", 1], ["rullante", 1], ["piatto", 1]]}], "parole": "La la la"}' + "\n```\n"
+        elif "controllo automatico ha trovato" in ult.lower(): t = "### FILE: index.html\n```html\n<!doctype html><html><body><script>function f() { return 1 }</script></body></html>\n```\nVisti: " + ult.split("- ")[1][:40]
+        elif "pagina sbagliata" in ult: t = "### FILE: index.html\n```html\n<!doctype html><html><body><script>function f( { return 1 }</script></body></html>\n```\n"
         elif "app web" in ult: t = "Ecco\n### FILE: index.html\n```html\n<h1>Ciao</h1>\n```\nFatto."
         elif "lento" in ult: t = "parola " * 200
         else: t = f"Eco: {ult} ({len(r['messages'])} messaggi) à €"

@@ -39,6 +39,9 @@ pub enum Esito {
     Flusso(mpsc::Receiver<Value>),
 }
 
+#[path = "opera.rs"]
+mod opera;
+
 struct Vivo {
     testo: Mutex<String>,
     tx: broadcast::Sender<Value>,
@@ -980,12 +983,14 @@ impl Cervello {
             (Some(c), p)
         };
         let rif: Vec<String> = r["file"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).take(4).collect();
-        for f in &rif { self.file_di(chi, f)?; }
+        // Tra gli allegati, le immagini sono riferimenti visivi; il resto sono documenti da leggere.
+        let mut imm = vec![];
+        for f in &rif { if s(&self.file_di(chi, f)?.0, "mime").starts_with("image/") { imm.push(f.clone()); } }
         let mut compito = s(r, "compito").to_string();
         let mut automatico = None;
         let in_rete = Self::vuole_rete(s(r, "modello"));
         if in_rete { self.scegli("chat", s(r, "modello"), chi)?; } // prima di creare progetti
-        if compito == "auto" && prog.is_none() && rif.is_empty() && (!self.op.telefono || in_rete) {
+        if compito == "auto" && prog.is_none() && rif.is_empty() && opera::pagine_chieste(&testo) == 0 && (!self.op.telefono || in_rete) {
             match automatico::progetto(&testo) {
                 // Una mesh da un testo: immagine e poi 3D se i modelli ci sono, altrimenti uno script per Blender.
                 Some("3d") if !in_rete && self.scegli("3d", "", chi).is_ok() && self.scegli("immagine", "", chi).is_ok() => compito = "3d".into(),
@@ -997,12 +1002,12 @@ impl Cervello {
         if compito.is_empty() || compito == "auto" {
             compito = match prog.as_ref().map(|p| s(p, "tipo")) {
                 Some("web") => "giochi", Some("cad" | "freecad") => "cad", Some("scienza" | "ottica") => "scienza", Some("godot" | "unity" | "unreal") => "giochi", Some(t) if t != "chat" => "codice",
-                _ => indovina(&testo, !rif.is_empty()),
+                _ => indovina(&testo, !imm.is_empty()),
             }.into();
         }
         ensure!(COMPITI.contains(&compito.as_str()), "compito sconosciuto");
-        if compito == "immagine" && !rif.is_empty() { compito = "modifica".into(); }
-        ensure!(compito != "modifica" || !rif.is_empty(), "allega un'immagine di partenza");
+        if compito == "immagine" && !imm.is_empty() { compito = "modifica".into(); }
+        ensure!(compito != "modifica" || !imm.is_empty(), "allega un'immagine di partenza");
         let voluto = if s(r, "modello").is_empty() { prog.as_ref().map(|p| s(p, "modello")).unwrap_or("") } else { s(r, "modello") };
         let m = self.scegli(&compito, voluto, chi)?;
 
@@ -1082,6 +1087,22 @@ impl Cervello {
                 }
             }
         };
+        let mut carte: Vec<(String, String)> = vec![];
+        let mut imm: Vec<String> = vec![];
+        for f in rif {
+            let (x, p) = self.file_di(chi, f)?;
+            if s(&x, "mime").starts_with("image/") { imm.push(f.clone()); continue }
+            if m.tipo != "testo" { continue }
+            v.di(json!({"stato": format!("leggo {}", s(&x, "nome"))}));
+            let (nome, dati) = (s(&x, "nome").to_string(), tokio::fs::read(&p).await?);
+            let n2 = nome.clone();
+            match tokio::task::spawn_blocking(move || fonti::testo_da(&n2, &dati)).await? {
+                Ok(t) if !t.trim().is_empty() => carte.push((nome, t)),
+                Ok(_) => v.di(json!({"avviso": format!("{nome}: non contiene testo leggibile")})),
+                Err(e) => v.di(json!({"avviso": format!("Non riesco a leggere {nome}: {e}")})),
+            }
+        }
+        let rif = &imm[..];
         if m.tipo != "testo" {
             if m.tipo == "3d" && rif.is_empty() {
                 let im = self.scegli("immagine", "", chi)?;
@@ -1115,6 +1136,25 @@ impl Cervello {
             }
         }
 
+        // Opere lunghe: libri e traduzioni intere, scritti in autonomia un pezzo alla volta.
+        if prog.is_none_or(|p| s(p, "tipo") == "chat") {
+            let istr = prog.map(|p| s(p, "istruzioni")).unwrap_or("");
+            if let Some(o) = self.opera_sospesa(conv, testo) {
+                return if s(&o, "tipo") == "traduzione" { self.opera_traduzione(chi, conv, "", "", "", m, motore, v, Some(o)).await } else { self.opera_libro(chi, conv, testo, m, motore, v, istr, "", Some(o)).await };
+            }
+            if compito == "traduzione" || automatico::traduci_documento(testo) {
+                // Da tradurre: il documento allegato, quello del progetto nominato nella richiesta, o un lungo testo incollato.
+                let da = if let Some((n, t)) = carte.first() { Some((n.clone(), t.clone())) }
+                    else if let Some(p) = prog.filter(|_| automatico::traduci_documento(testo)) { self.documento_intero(s(p, "id"), testo)? }
+                    else { testo.split_once("\n").filter(|(a, b)| testo.len() > 9000 && a.len() < 400 && b.len() > 8000).map(|(_, b)| ("Traduzione".to_string(), b.to_string())) };
+                if let Some((n, t)) = da.filter(|x| x.1.len() > 6000) { return self.opera_traduzione(chi, conv, &testo.chars().take(400).collect::<String>(), &n, &t, m, motore, v, None).await }
+            }
+            if opera::pagine_chieste(testo) > 0 {
+                let mat = carte.iter().map(|(n, t)| format!("[{n}]\n{t}")).collect::<Vec<_>>().join("\n\n");
+                return self.opera_libro(chi, conv, testo, m, motore, v, istr, &mat, None).await;
+            }
+        }
+
         // Istruzioni, documenti, ricerca.
         let mut sis = String::from("Sei Nostra, un assistente AI personale. Rispondi nella lingua dell'utente, con precisione e senza inventare: se non sai qualcosa, dillo. Per medicina, diritto e denaro indica i limiti della risposta e quando serve un professionista. Per le formule usa LaTeX tra $ e $$. L'utente può scaricare ogni tua risposta come Word, PDF, PowerPoint, Excel o LibreOffice con il pulsante Scarica: non dire mai che non puoi creare file. Se chiede una presentazione o delle slide, scrivi un titolo con # e poi una sezione ## per ogni diapositiva con pochi punti elenco brevi. Se chiede un foglio di calcolo, Excel o una tabella di dati, scrivi tabelle Markdown, con le formule in stile Excel (per esempio =SUM(B2:B5)) nelle celle da calcolare. Per testi lunghi come libri o trattati proponi prima l'indice e poi scrivi un capitolo completo per risposta.");
         sis += &format!(" Oggi è il {}.", data(adesso()));
@@ -1136,6 +1176,11 @@ impl Cervello {
             sis += " Traduci in modo fedele e naturale, mantenendo formattazione, nomi e numeri. Restituisci solo la traduzione, salvo richiesta diversa.";
         } else if compito == "scienza" {
             sis += " Spiega le ipotesi, le equazioni e le unità di misura (SI). Non fare a mente calcoli lunghi: proponi un progetto di tipo Scienza, che esegue davvero il calcolo.";
+        }
+        for (n, t) in &carte {
+            let spazio = (m.contesto as usize * 3 / 2) / carte.len().max(1);
+            if t.chars().count() > spazio { v.di(json!({"avviso": format!("{n} è lungo: ne leggo l'inizio. Per lavorare su tutto il testo aggiungilo ai documenti di un progetto.")})); }
+            elenco.push(json!({"titolo": n, "url": "", "origine": "Allegato", "testo": t.chars().take(spazio).collect::<String>()}));
         }
         const RETI: [&str; 3] = ["web", "paper", "notizie"];
         // Un DOI: si cerca la copia gratuita e legale e si legge quella.
@@ -1205,6 +1250,9 @@ impl Cervello {
         // Se un servizio in rete ha finito le richieste gratuite, si passa al successivo tra quelli aggiunti.
         let mut altri: Vec<Modello> = if m.remoto.is_some() && s(r, "modello") == "@rete" { let sp = self.spenti(); self.remoti().into_iter().filter(|x| x.id != m.id && (chi.admin() || !sp.contains(&x.id))).rev().collect() } else { vec![] };
         let mut con_temperatura = true;
+        // Controllo incrociato del codice: prima di consegnare, la sintassi viene verificata e gli errori corretti da sola.
+        let mut correzioni = 0;
+        loop {
         let ris = loop {
             let mut corpo = json!({"messages": storia, "stream": true});
             if con_temperatura { corpo["temperature"] = json!(temperatura); }
@@ -1263,6 +1311,24 @@ impl Cervello {
             }
         }
         ensure!(finito || !v.testo.lock().unwrap().is_empty(), "il modello non ha risposto");
+        let t0 = v.testo.lock().unwrap().clone();
+        let errori = if solo || compito == "traduzione" { vec![] } else { crate::verifica::risposta(&t0) };
+        if errori.is_empty() {
+            if correzioni > 0 { v.di(json!({"avviso": "Controllo automatico: ho trovato e corretto errori nel codice prima di consegnarlo."})); }
+            break
+        }
+        let pieno = storia.iter().map(|x| x["content"].as_str().map_or(0, str::len)).sum::<usize>() + t0.len() * 2 > m.contesto as usize * 3;
+        if correzioni == 2 || pieno {
+            v.di(json!({"avviso": format!("Il controllo automatico segnala: {}", errori.join("; "))}));
+            break
+        }
+        correzioni += 1;
+        v.di(json!({"stato": "controllo automatico: ho trovato errori, correggo"}));
+        storia.push(json!({"role": "assistant", "content": t0}));
+        storia.push(json!({"role": "user", "content": format!("Il controllo automatico ha trovato questi errori nel codice che hai scritto:\n- {}\nCorreggili e riscrivi per intero la risposta, con i file completi nello stesso formato.", errori.join("\n- "))}));
+        v.testo.lock().unwrap().clear();
+        v.di(json!({"testo": ""}));
+        }
         let t = v.testo.lock().unwrap().clone();
         if let Some(p) = prog {
             if solo && t.trim_start().starts_with("Non trovo questa informazione") {
@@ -1277,6 +1343,24 @@ impl Cervello {
             }
         }
         Ok(())
+    }
+
+    /// Il testo completo di un documento del progetto: quello nominato nella richiesta, altrimenti l'ultimo aggiunto.
+    fn documento_intero(&self, prog: &str, richiesta: &str) -> Result<Option<(String, String)>> {
+        let d = self.db.righe("SELECT id, nome FROM documenti WHERE progetto=? AND tipo<>'risposta' ORDER BY creato DESC", &[&prog])?;
+        let r = richiesta.to_lowercase();
+        let Some(x) = d.iter().find(|x| { let n = s(x, "nome").to_lowercase(); let n = n.rsplit_once('.').map_or(n.as_str(), |y| y.0); n.len() > 2 && r.contains(n) }).or(d.first()) else { return Ok(None) };
+        // I brani si sovrappongono di 150 caratteri per la ricerca: qui la sovrapposizione va tolta.
+        let mut t = String::new();
+        let mut prima = String::new();
+        for b in self.db.righe("SELECT testo FROM brani WHERE doc=? ORDER BY rowid", &[&s(x, "id")])? {
+            let b = s(&b, "testo");
+            let coda: String = prima.chars().rev().take(150).collect::<Vec<_>>().into_iter().rev().collect();
+            t += if !coda.is_empty() && b.starts_with(&coda) { b[coda.len()..].trim_start_matches('\n') } else { b };
+            prima = b.to_string();
+        }
+        let t = t.replace('\n', "\n\n");
+        Ok(Some((s(x, "nome").to_string(), t)))
     }
 
     /// Risposta breve e non mostrata (per esempio le parole chiave di una ricerca).

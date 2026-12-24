@@ -4,7 +4,7 @@
 Con --senza-python-scientifico salta numpy, scipy, sympy e matplotlib (utile senza accesso alla CDN).
 """
 import hashlib, io, json, os, sys, tarfile, urllib.request
-V = {"katex": "0.19.1", "three": "0.188.0", "replicad": "1.2.2", "replicad-opencascadejs": "1.2.1", "pyodide": "314.0.8"}
+V = {"katex": "0.19.1", "three": "0.188.0", "replicad": "1.2.2", "replicad-opencascadejs": "1.2.1", "pyodide": "314.0.8", "@breezystack/lamejs": "1.2.7"}
 FILE = {
     "katex": {"dist/katex.min.js": "katex/katex.min.js", "dist/katex.min.css": "katex/katex.min.css", "LICENSE": "katex/LICENSE"},
     "three": {"build/three.module.js": "three/three.module.js", "build/three.core.js": "three/three.core.js", "LICENSE": "three/LICENSE",
@@ -12,6 +12,7 @@ FILE = {
                  "exporters/GLTFExporter.js", "exporters/OBJExporter.js", "exporters/STLExporter.js", "utils/BufferGeometryUtils.js", "utils/SkeletonUtils.js", "environments/RoomEnvironment.js", "utils/WebGLTextureUtils.js")}},
     "replicad": {"dist/": "replicad/", "LICENSE": "replicad/LICENSE"},
     "replicad-opencascadejs": {"dist/replicad_single.js": "occ/replicad_single.js", "dist/replicad_single.wasm": "occ/replicad_single.wasm", "LICENSE": "occ/LICENSE"},
+    "@breezystack/lamejs": {"dist/lamejs.js": "lamejs/lamejs.js", "LICENSE": "lamejs/LICENSE"},
     "pyodide": {x: f"pyodide/{x}" for x in ("pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json")},
 }
 QUI = os.path.join(os.path.dirname(__file__), "..", "web", "lib")
@@ -23,7 +24,7 @@ def scrivi(p, b):
     p = os.path.join(QUI, p); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "wb").write(b)
 
 for nome, ver in V.items():
-    t = tarfile.open(fileobj=io.BytesIO(leggi(f"https://registry.npmjs.org/{nome}/-/{nome}-{ver}.tgz")))
+    t = tarfile.open(fileobj=io.BytesIO(leggi(f"https://registry.npmjs.org/{nome}/-/{nome.split('/')[-1]}-{ver}.tgz")))
     presi = set()
     for m in t.getmembers():
         n = m.name.split("/", 1)[-1]

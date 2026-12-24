@@ -133,8 +133,28 @@ jobs:
           git checkout -q --orphan foto-prove; git rm -rqf .; mkdir foto; cp f/*/* foto/ 2>/dev/null || exit 0; rm -rf f
           git add foto; git commit -qm "Schermate delle prove"; git push -qf origin foto-prove
 
+  linux:
+    needs: prove
+    # Costruito su un sistema meno recente, così funziona anche su Mint 21, Ubuntu 22.04 e Debian 12.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with: { name: librerie, path: web/lib }
+      - run: cargo build --release -p nostra-server
+      - name: Si avvia e risponde
+        run: |
+          export NOSTRA_DIR="$RUNNER_TEMP/nd" NOSTRA_SENZA_BROWSER=1; mkdir -p "$NOSTRA_DIR"
+          target/release/Nostra > avvio.log 2>&1 & sleep 6
+          curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://127.0.0.1:47801/ | grep -E "^(200|401|403)$"
+          ldd target/release/Nostra | grep -i "not found" && exit 1; objdump -T target/release/Nostra | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+      - run: mkdir Nostra-Linux && cp target/release/Nostra linux/installa.sh linux/LEGGIMI.txt Nostra-Linux/ && chmod +x Nostra-Linux/Nostra && tar czf Nostra-Linux.tar.gz Nostra-Linux
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: Nostra-Linux.tar.gz }
+
   pubblica:
-    needs: [windows, android]
+    needs: [windows, android, linux]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
@@ -143,5 +163,5 @@ jobs:
         with: { path: file }
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          mkdir u; cp file/windows/Nostra.exe file/apk/Nostra*.apk u/; (cd u && zip -q -9 Nostra-PC.zip Nostra.exe && sha256sum * > impronte.txt)
+          mkdir u; cp file/windows/Nostra.exe file/apk/Nostra*.apk file/linux/Nostra-Linux.tar.gz u/; (cd u && zip -q -9 Nostra-PC.zip Nostra.exe && sha256sum * > impronte.txt)
           gh release create "v0.1.${{ github.run_number }}" u/* --target "$GITHUB_SHA" --title "Nostra 0.1.${{ github.run_number }}" --notes-file NOTE.md

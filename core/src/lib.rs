@@ -3,6 +3,7 @@ pub mod automatico;
 pub mod cervello;
 pub mod coda;
 pub mod codice;
+pub mod verifica;
 pub mod db;
 pub mod fonti;
 pub mod motori;

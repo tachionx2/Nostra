@@ -232,3 +232,70 @@ async fn modelli_in_rete() {
     e(json!({"op": "modello_rimuovi", "id": id})).await;
     assert!(!b.dir.join(format!("{id}.segreto")).exists());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn opere_lunghe() {
+    let b = banco();
+    let c = &b.c;
+    let chi = c.proprietario().unwrap();
+    let e = |r: Value| { let (c, chi) = (c.clone(), chi.clone()); async move { match c.esegui(&chi, r).await { Ok(x) => tutto(x).await, Err(e) => vec![json!({"errore": e.to_string()})] } } };
+    let leggi = |id: String| { let e = &e; async move { let v = e(json!({"op": "file_leggi", "id": id})).await; let mut d = vec![]; for x in &v { if let Some(b) = x["b"].as_str() { d.extend(nostra_core::codice::da_b64(b).unwrap()) } } String::from_utf8(d).unwrap() } };
+    // un libro: indice, sezioni, controllo incrociato, riscrittura, file unico
+    let v = e(json!({"op": "chat_invia", "testo": "Scrivi un romanzo breve di 24 pagine su una guardiana del faro", "compito": "auto", "cerca": "auto"})).await;
+    let fine = v.last().unwrap();
+    assert_eq!(fine["esito"], "ok", "{fine}");
+    let t = testo(&v);
+    assert!(t.contains("Il faro di Marta") && t.contains("3 capitoli") && t.contains("1. L'arrivo"), "{t}");
+    let f = v.iter().find_map(|x| x["file"].as_str()).unwrap().to_string();
+    let doc = leggi(f).await;
+    assert!(doc.starts_with("# Il faro di Marta\n\n## Indice") && doc.contains("## 2. La tempesta") && doc.contains("## 3. Il mattino"), "{}", &doc[..300]);
+    assert!(!doc.contains("Ecco la sezione") && !doc.contains("Troppo corta") && !doc.contains("Pepe"), "pezzi difettosi finiti nel libro");
+    let libro1 = doc.split_whitespace().count();
+    assert!(doc.split_whitespace().count() > 4500, "{} parole", doc.split_whitespace().count());
+    // la sezione corta e quella incoerente sono state riscritte
+    assert!(t.contains("sezioni riscritte dopo un controllo: 2"), "{t}");
+    assert!(v.iter().any(|x| x["stato"].as_str().is_some_and(|s| s.contains("controllo la coerenza"))));
+    let chat = v[0]["chat"].as_str().unwrap().to_string();
+    // una richiesta normale nella stessa chat non riparte con il libro
+    let v = e(json!({"op": "chat_invia", "chat": chat, "testo": "continua"})).await;
+    assert!(testo(&v).starts_with("Eco:"), "{}", testo(&v));
+
+    // una traduzione lunga da un documento allegato alla chat, con un blocco da rifare
+    let orig = (0..40).map(|i| format!("Paragrafo numero {i} del manuale del faro, con {} gradini e {} finestre{}.", 100 + i, 2000 + i, if i == 7 { " blocco difettoso" } else { "" })).collect::<Vec<_>>().join("\n\n") + &"\n\nUltimo paragrafo di chiusura del manuale con molte parole in fila.".repeat(60);
+    let id = e(json!({"op": "file_carica", "nome": "Manuale.txt", "mime": "text/plain", "dati": nostra_core::codice::b64(orig.as_bytes())})).await[0]["id"].as_str().unwrap().to_string();
+    let v = e(json!({"op": "chat_invia", "testo": "Traduci il documento in inglese", "file": [id], "compito": "auto", "cerca": "auto"})).await;
+    assert_eq!(v.last().unwrap()["esito"], "ok", "{}", v.last().unwrap());
+    let t = testo(&v);
+    assert!(t.contains("Manuale (English)") && t.contains("blocchi rifatti dopo un controllo: 1") && !t.contains("Da ricontrollare"), "{t}");
+    let doc = leggi(v.iter().find_map(|x| x["file"].as_str()).unwrap().to_string()).await;
+    assert!(doc.starts_with("EN_Paragrafo EN_numero EN_0") && doc.contains("EN_139") && doc.contains("EN_2039") && doc.trim_end().ends_with("EN_fila."), "{}", &doc[..200]);
+    assert_eq!(doc.split_whitespace().count(), orig.split_whitespace().count());
+
+    // un libro fermato a metà riprende da dove era arrivato, senza riscrivere né perdere nulla
+    let mut f = match c.esegui(&chi, json!({"op": "chat_invia", "testo": "Scrivi un romanzo breve di 24 pagine su una guardiana del faro", "compito": "auto", "cerca": "auto"})).await.unwrap() { Esito::Flusso(f) => f, _ => panic!() };
+    let mut chat2 = String::new();
+    while let Some(x) = f.recv().await {
+        if let Some(k) = x["chat"].as_str() { chat2 = k.into() }
+        if x["stato"].as_str().is_some_and(|s| s.starts_with("capitolo 2 di 3, sezione 2")) { e(json!({"op": "lavoro_ferma", "chat": chat2})).await; }
+        if x["fine"] == true { assert_eq!(x["esito"], "interrotto"); }
+    }
+    let v = e(json!({"op": "chat_invia", "chat": chat2, "testo": "Continua"})).await;
+    assert_eq!(v.last().unwrap()["esito"], "ok", "{}", v.last().unwrap());
+    assert!(!v.iter().any(|x| x["stato"].as_str().is_some_and(|s| s.starts_with("capitolo 1 di 3, sezione"))), "ha riscritto il primo capitolo");
+    let doc2 = leggi(v.iter().find_map(|x| x["file"].as_str()).unwrap().to_string()).await;
+    assert_eq!(doc2.split_whitespace().count(), libro1, "il libro ripreso non è completo");
+    assert!(doc2.contains("## 1. L'arrivo") && doc2.contains("## 3. Il mattino"));
+
+    // codice con un errore di sintassi: trovato e corretto prima della consegna
+    let w = e(json!({"op": "progetto_salva", "nome": "Sito", "tipo": "web"})).await[0]["id"].clone();
+    let v = e(json!({"op": "chat_invia", "progetto": w, "testo": "Fai una pagina sbagliata"})).await;
+    assert!(testo(&v).contains("function f() { return 1 }") && testo(&v).contains("Visti: index.html, riga 1"), "{}", testo(&v));
+    assert!(v.iter().any(|x| x["avviso"].as_str().is_some_and(|a| a.contains("trovato e corretto"))));
+    assert!(e(json!({"op": "sorgenti", "progetto": w})).await[0].to_string().contains("index.html"));
+
+    // un documento allegato a una domanda normale diventa una fonte
+    let id = e(json!({"op": "file_carica", "nome": "Nota.txt", "mime": "text/plain", "dati": nostra_core::codice::b64("La garanzia dura 24 mesi.".as_bytes())})).await[0]["id"].as_str().unwrap().to_string();
+    let v = e(json!({"op": "chat_invia", "testo": "Quanto dura la garanzia?", "file": [id], "cerca": "no"})).await;
+    assert_eq!(testo(&v), "Dura 24 mesi [1].");
+    assert_eq!(v.iter().find_map(|x| x["fonti"].as_array()).unwrap()[0]["origine"], "Allegato");
+}

@@ -1,0 +1,9 @@
+Nostra per Linux (64 bit: Ubuntu 22.04 o successivo, Linux Mint 21 o successivo, Debian 12 o successivo)
+
+1. Estrai la cartella.
+2. Apri un terminale nella cartella e scrivi:   sh installa.sh
+3. Avvia Nostra dal menu delle applicazioni: si apre nel browser.
+
+Per usare la scheda video servono i driver aggiornati (NVIDIA proprietari, oppure Vulkan per AMD e Intel).
+Per disinstallare: cancella ~/.local/share/nostra e ~/.local/share/applications/nostra.desktop
+I dati (modelli, chat, progetti) sono in ~/.nostra oppure nella cartella indicata da NOSTRA_DIR.

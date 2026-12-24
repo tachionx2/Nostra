@@ -39,3 +39,5 @@ dialog{border:1px solid var(--riga);border-radius:18px;background:var(--fondo);c
 #comp .f select{padding:8px 4px 8px 6px;flex:none}#comp .f{gap:0}#ra{padding:8px 6px;flex:none}
 #comp #al{width:36px}
 .idee .p,.idee .sch .p{background:var(--nostra);color:var(--su-nostra);border-color:transparent}
+
+.s.p,button.s.p{background:var(--nostra);color:var(--su-nostra);border-color:transparent}

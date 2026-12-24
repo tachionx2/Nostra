@@ -79,6 +79,12 @@ pub fn ragiona(testo: &str) -> bool {
     DIFFICILE.is_match(&testo.to_lowercase())
 }
 /// Il DOI di un articolo citato nella richiesta.
+/// "Traduci il documento in inglese": la richiesta riguarda un file intero, non il testo del messaggio.
+pub fn traduci_documento(t: &str) -> bool {
+    let t: String = t.to_lowercase().chars().take(300).collect();
+    regex::Regex::new(r"\b(traduc\w*|tradur\w*|translat\w*)\b.{0,60}\b(documento|file|libro|pdf|testo allegato|allegato|manuale|articolo|capitoli|tutto|intero|document|book|paper|whole|entire)\b").unwrap().is_match(&t)
+}
+
 pub fn doi(testo: &str) -> Option<String> {
     re!(DOI, r#"\b10\.\d{4,9}/[^\s"<>\[\]]+"#);
     let d = DOI.find(testo)?.as_str().trim_end_matches(['.', ',', ';', ':', '?', '!', '\'', '»']);
