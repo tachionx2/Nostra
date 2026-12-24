@@ -52,11 +52,16 @@ ADATTO = {
     **{k: ["chat", "traduzione", "ricerca", "codice", "cad", "giochi"] for k in ("gpt-oss-20b", "qwen-27b", "gpt-oss-120b")},
     **{k: ["chat", "traduzione", "ricerca"] for k in ("qwen3-14b", "gemma-12b", "mistral-small-24b", "gemma-27b")},
     "qwen2.5-coder-14b": ["codice", "giochi", "cad"], "qwen2.5-coder-32b": ["codice", "giochi", "cad"],
-    "flux2-klein-9b": ["immagine", "modifica"], "qwen-image-edit": ["immagine", "modifica"], "wan2.2-i2v-14b": ["video"], "wan2.2-t2v-14b": ["video"],
+    "flux2-klein-9b": ["immagine", "modifica"], "flux2-klein-4b-leggero": ["immagine", "modifica"], "qwen-image-edit": ["immagine", "modifica"], "wan2.2-i2v-14b": ["video"], "wan2.2-t2v-14b": ["video"],
     "flux2-klein-4b": ["immagine", "modifica"], "z-image-turbo": ["immagine"], "wan2.2-5b": ["video"], "trellis2-4b": ["3d"],
 }
 # Immagini e video: ogni file porta l'opzione con cui va passato al motore.
 VISIVI = [
+    ("flux2-klein-4b-leggero", "immagine", "FLUX.2 klein 4B leggero", "Crea e modifica immagini con meno memoria: per schede video da 6 GB e per telefoni con almeno 12 GB di RAM", 8, "Apache 2.0",
+     [("--diffusion-model", "leejet/FLUX.2-klein-4B-GGUF", r"flux-2-klein-4b-Q4_0\.gguf"),
+      ("--llm", "unsloth/Qwen3-4B-GGUF", r"Qwen3-4B-Q4_K_M\.gguf"),
+      ("--vae", "Comfy-Org/flux2-klein-4B", r"split_files/vae/flux2-vae\.safetensors")],
+     ["--cfg-scale", "1.0", "--steps", "4"], True),
     ("flux2-klein-4b", "immagine", "FLUX.2 klein 4B", "Crea e modifica immagini; consigliati 12-16 GB di memoria video", 16, "Apache 2.0",
      [("--diffusion-model", "leejet/FLUX.2-klein-4B-GGUF", r"flux-2-klein-4b-Q8_0\.gguf"),
       ("--llm", "unsloth/Qwen3-4B-GGUF", r"Qwen3-4B-Q4_K_M\.gguf"),
