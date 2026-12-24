@@ -650,7 +650,12 @@ impl Cervello {
                 self.db.imposta(&format!("compito.{}", s(&r, "compito")), s(&r, "modello"))?;
                 ok()
             }
-            "catalogo_aggiorna" => Ok(Esito::Uno(json!({"modelli": self.catalogo_nuovo().await?}))),
+            "catalogo_aggiorna" => {
+                let tutti = self.catalogo_nuovo().await?;
+                // Si contano solo i modelli che questo dispositivo mostra davvero.
+                let qui = self.catalogo().modelli.iter().filter(|m| m.remoto.is_none() && !m.id.starts_with("mio-")).count();
+                Ok(Esito::Uno(json!({"modelli": qui, "tutti": tutti})))
+            }
             "motori" => {
                 let sc = self.scarichi.lock().unwrap();
                 let c = self.cat.read().unwrap();
