@@ -1,54 +1,54 @@
 {
   "motori": {
     "llama": {
-      "versione": "b13689",
+      "versione": "b13705",
       "file": {
         "windows-x64": {
-          "nome": "llama-b13689-bin-win-vulkan-x64.zip",
-          "byte": 31168276,
-          "sha256": "3511cbf8e60bcaa85bc11d5ad52ac5f1524992f76ff96f260975c1d8215c00f5",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13689/llama-b13689-bin-win-vulkan-x64.zip"
+          "nome": "llama-b13705-bin-win-vulkan-x64.zip",
+          "byte": 31191571,
+          "sha256": "5e8fbb95829dffbd599ed543f34ea520a95ac24cb42081ec3526b785ce387b73",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13705/llama-b13705-bin-win-vulkan-x64.zip"
         },
         "linux-x64": {
-          "nome": "llama-b13689-bin-ubuntu-x64.tar.gz",
-          "byte": 24821379,
-          "sha256": "f84fd92b0566fde76df8951272fa713927506731fb66cfcd00d5c975467a668f",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13689/llama-b13689-bin-ubuntu-x64.tar.gz"
+          "nome": "llama-b13705-bin-ubuntu-x64.tar.gz",
+          "byte": 24832066,
+          "sha256": "64bcfdbe8ceec635bfec489b96963fa1e06d05a88ef6eb2a94a60ce2348a051b",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13705/llama-b13705-bin-ubuntu-x64.tar.gz"
         },
         "linux-x64-vulkan": {
-          "nome": "llama-b13689-bin-ubuntu-vulkan-x64.tar.gz",
-          "byte": 29510654,
-          "sha256": "83cf4b986f4c8d05b0318ed838b5175612177a0aebcaa277c7bf457f46ae5b8c",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13689/llama-b13689-bin-ubuntu-vulkan-x64.tar.gz"
+          "nome": "llama-b13705-bin-ubuntu-vulkan-x64.tar.gz",
+          "byte": 29523952,
+          "sha256": "294bc3eb7f6929007527202a2bec8e35c850627ff8a96f0653aa94bd5b8fde29",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13705/llama-b13705-bin-ubuntu-vulkan-x64.tar.gz"
         },
         "android-arm64": {
-          "nome": "llama-b13689-bin-android-arm64.tar.gz",
-          "byte": 89010576,
-          "sha256": "d801c98a18a0a1df39e5e8dc1cb5fc4f09b756ae84b1d80676f6113edcca8333",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13689/llama-b13689-bin-android-arm64.tar.gz"
+          "nome": "llama-b13705-bin-android-arm64.tar.gz",
+          "byte": 89069204,
+          "sha256": "9dc6ac20561b7d1cd051ef3d529df699a9c14af71fe2087bc0954c2c08056828",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13705/llama-b13705-bin-android-arm64.tar.gz"
         }
       }
     },
     "sd": {
-      "versione": "master-1300-43c763e",
+      "versione": "master-1307-0a45f1e",
       "file": {
         "windows-x64": {
-          "nome": "sd-master-43c763e-bin-win-vulkan-x64.zip",
-          "byte": 32961382,
-          "sha256": "cf6b9b5a947d8f718fa1a1473ebadcc82658d300082cb5eceb071ca72f06d3a5",
-          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-win-vulkan-x64.zip"
+          "nome": "sd-master-0a45f1e-bin-win-vulkan-x64.zip",
+          "byte": 32977078,
+          "sha256": "c5243240d92027d2b59e835e8e863d83bfad5494b2ba551707189767ef56b8f8",
+          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1307-0a45f1e/sd-master-0a45f1e-bin-win-vulkan-x64.zip"
         },
         "linux-x64": {
-          "nome": "sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip",
-          "byte": 35524816,
-          "sha256": "563bd9f8a4ee190fb132ae9b3db35e2690203b95af89be33671d952cdd7ac60e",
-          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip"
+          "nome": "sd-master-0a45f1e-bin-Linux-Ubuntu-24.04-x86_64.zip",
+          "byte": 35524661,
+          "sha256": "f260e334c67355a7b40f97121d188c55a683cdb94571ff79c7d8b64293bf99d1",
+          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1307-0a45f1e/sd-master-0a45f1e-bin-Linux-Ubuntu-24.04-x86_64.zip"
         },
         "linux-x64-vulkan": {
-          "nome": "sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip",
-          "byte": 48886215,
-          "sha256": "ef01d5a1198d1a4cf838edfb9bf5eadf7d172887b363b750658b407f10f6b5c0",
-          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip"
+          "nome": "sd-master-0a45f1e-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip",
+          "byte": 48913075,
+          "sha256": "1ad5020b26750e9002e33926f6bcf2f9b94e9c5c3c0e83c04da697ddec0c31e8",
+          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1307-0a45f1e/sd-master-0a45f1e-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip"
         }
       }
     },
@@ -463,6 +463,48 @@
         "codice",
         "cad",
         "giochi"
+      ]
+    },
+    {
+      "id": "flux2-klein-4b-leggero",
+      "tipo": "immagine",
+      "nome": "FLUX.2 klein 4B leggero",
+      "descrizione": "Crea e modifica immagini con meno memoria: per schede video da 6 GB e per telefoni con almeno 12 GB di RAM",
+      "ram_gb": 8,
+      "licenza": "Apache 2.0",
+      "argomenti": [
+        "--cfg-scale",
+        "1.0",
+        "--steps",
+        "4"
+      ],
+      "riferimenti": true,
+      "file": [
+        {
+          "nome": "flux-2-klein-4b-Q4_0.gguf",
+          "opzione": "--diffusion-model",
+          "byte": 2460378560,
+          "sha256": "d1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4",
+          "url": "https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/3b1f5a9dc3abb32238b053aeb3d823c30afdacbd/flux-2-klein-4b-Q4_0.gguf"
+        },
+        {
+          "nome": "Qwen3-4B-Q4_K_M.gguf",
+          "opzione": "--llm",
+          "byte": 2497281312,
+          "sha256": "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a",
+          "url": "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/22c9fc8a8c7700b76a1789366280a6a5a1ad1120/Qwen3-4B-Q4_K_M.gguf"
+        },
+        {
+          "nome": "flux2-vae.safetensors",
+          "opzione": "--vae",
+          "byte": 336211292,
+          "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+          "url": "https://huggingface.co/Comfy-Org/flux2-klein-4B/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/vae/flux2-vae.safetensors"
+        }
+      ],
+      "adatto_a": [
+        "immagine",
+        "modifica"
       ]
     },
     {
