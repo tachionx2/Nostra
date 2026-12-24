@@ -104,12 +104,15 @@ MOTORI = {
     "llama": ("ggml-org/llama.cpp", {
         "windows-x64": r"llama-b\d+-bin-win-vulkan-x64\.zip",
         "linux-x64": r"llama-b\d+-bin-ubuntu-x64\.tar\.gz",
+        "linux-x64-vulkan": r"llama-b\d+-bin-ubuntu-vulkan-x64\.tar\.gz",
         "android-arm64": r"llama-b\d+-bin-android-arm64\.tar\.gz"}),
     "sd": ("leejet/stable-diffusion.cpp", {
         "windows-x64": r"sd-.*bin-win-vulkan-x64\.zip",
         "linux-x64": r"sd-.*bin-Linux-Ubuntu-24\.04-x86_64\.zip"}),
     "trellis": ("pwilkin/trellis.cpp", {"windows-x64": r"trellis-vulkan-windows-x64\.zip"}),
 }
+
+FACOLTATIVI = {"sd": {"linux-x64-vulkan": r"sd-.*bin-Linux-Ubuntu-24\.04-x86_64-vulkan\.zip"}, "trellis": {"linux-x64": r"trellis-.*(linux|ubuntu).*\.(zip|tar\.gz)"}}
 
 def leggi(url):
     r = urllib.request.Request(url, headers={"User-Agent": "nostra-catalogo"})
@@ -164,6 +167,11 @@ def main():
                     if re.fullmatch(rx, a["name"]) and (a.get("digest") or "").startswith("sha256:"):
                         trovati[so] = {"nome": a["name"], "byte": a["size"], "sha256": a["digest"][7:], "url": a["browser_download_url"]}
             if len(trovati) == len(voluti):
+                # Varianti facoltative: se la versione le offre si aggiungono, altrimenti si elencano i nomi per capire come si chiamano.
+                for so, rx in FACOLTATIVI.get(m, {}).items():
+                    t = [a for a in rel["assets"] if re.fullmatch(rx, a["name"]) and (a.get("digest") or "").startswith("sha256:")]
+                    if t: trovati[so] = {"nome": t[0]["name"], "byte": t[0]["size"], "sha256": t[0]["digest"][7:], "url": t[0]["browser_download_url"]}
+                    else: print(f"nota: {m} senza variante {so}; ci sono {[a['name'] for a in rel['assets']]}")
                 motori[m] = {"versione": rel["tag_name"], "file": trovati}; break
             nomi = nomi or [a["name"] for a in rel["assets"]]
         else:
