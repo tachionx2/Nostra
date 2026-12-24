@@ -106,7 +106,10 @@ pub fn progetto_telefono(tipo: &str) -> &'static str {
     match tipo { "web" => "web", "musica" => "musica", "scienza" | "ottica" => "scienza", "cad" | "freecad" | "blender" | "3d" => "cad", _ => "codice" }
 }
 /// Modello migliore per il telefono: deve lasciare spazio ad Android, che ne usa più di metà.
-pub fn adatto_al_telefono(m: &Modello, ram: u64) -> bool { m.byte() / 1_000_000 <= ram * 300 }
+pub fn adatto_al_telefono(m: &Modello, ram: u64) -> bool {
+    // Un modello di immagini resta in memoria solo mentre disegna, ma tutto insieme: deve stare in poco più di metà della RAM.
+    if m.tipo == "testo" { m.byte() / 1_000_000 <= ram * 300 } else { m.byte() / 1_000_000 <= ram * 600 }
+}
 /// Modelli tra cui scegliere su un telefono: (modello, giudizio). Il consigliato è il più capace che lascia un buon margine.
 pub fn scelte_telefono(cat: &Catalogo, ram: u64) -> Vec<(Modello, &'static str)> {
     let mut v: Vec<&Modello> = cat.modelli.iter().filter(|m| m.tipo == "testo" && m.remoto.is_none() && !m.id.starts_with("mio-") && m.byte() / 1_000_000 <= ram * 400).collect();

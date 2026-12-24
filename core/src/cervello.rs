@@ -186,7 +186,9 @@ impl Cervello {
             c.modelli.extend(x);
         }
         if self.op.telefono {
-            c.modelli.retain(|m| m.tipo == "testo" && m.byte() < (ram_totale() * 400_000_000).max(3_200_000_000));
+            // I modelli di immagini si vedono tutti, se l'app contiene il loro motore: l'utente decide, con l'avviso se sono pesanti.
+            let immagini = self.motori.eseguibile("sd").is_some();
+            c.modelli.retain(|m| (m.tipo == "testo" && m.byte() < (ram_totale() * 400_000_000).max(3_200_000_000)) || (immagini && m.tipo == "immagine"));
         }
         c.modelli.extend(self.remoti());
         c
@@ -1447,6 +1449,9 @@ impl Cervello {
             a.extend(m.argomenti.iter().map(|x| x.clone().into()));
             let lato = |k: &str, d: u64, max: u64| (r[k].as_u64().unwrap_or(d).clamp(256, max) / 32 * 32).to_string();
             let (w, h) = if compito == "video" { (lato("larghezza", 832, 1280), lato("altezza", 480, 1280)) } else { (lato("larghezza", 1024, 2048), lato("altezza", 1024, 2048)) };
+            // Sul telefono si disegna a metà lato: un quarto della memoria e del tempo.
+            let (w, h) = if self.op.telefono { let meta = |x: &str| (x.parse::<u64>().unwrap_or(512) / 2 / 32 * 32).max(256).to_string(); (meta(&w), meta(&h)) } else { (w, h) };
+            if self.op.telefono { v.di(json!({"stato": "disegno sul telefono: può richiedere parecchi minuti"})); }
             for x in ["-W", &w, "-H", &h, "--seed", &r["seme"].as_i64().unwrap_or(-1).to_string(), "--offload-to-cpu"] { a.push(x.into()); }
             if compito == "video" {
                 let sec = r["secondi"].as_u64().unwrap_or(2).clamp(1, 5);

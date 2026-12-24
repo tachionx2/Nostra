@@ -255,6 +255,8 @@ impl Motori {
                 return Some(f.clone());
             }
         }
+        // Sul telefono il motore di immagini, se l'app lo contiene, sta accanto a quello di testo.
+        if m == "sd" { if let Some(f) = self.fisso.as_ref().map(|f| f.with_file_name("libsd-cli.so")).filter(|f| f.exists()) { return Some(f) } }
         // Per le prove: un motore di immagini e video sostitutivo.
         if m == "sd" { if let Some(f) = std::env::var_os("NOSTRA_SD") { return Some(f.into()) } }
         let v = self.versioni(m);
