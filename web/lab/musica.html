@@ -1,0 +1,106 @@
+<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>:root{--c1:#f6f7f5;--c2:#1b2423;--c3:#fff;--c4:#0d5c55;--c5:#fff;--c6:#d9dedb}@media(prefers-color-scheme:dark){:root{--c1:#121516;--c2:#e4e9e7;--c3:#1c2122;--c4:#5cc4b8;--c5:#06211e;--c6:#2c3435}}:root{color-scheme:light dark}body{margin:0;padding:14px;font:15px system-ui;background:var(--c1);color:var(--c2)}h1{font-size:19px;margin:0 0 4px}p{margin:4px 0 12px;opacity:.75}.t{background:var(--c3);border:1px solid var(--c6);border-radius:12px;padding:10px 12px;margin:8px 0}.t b{display:block}.t span{opacity:.7;font-size:13px}canvas{width:100%;height:46px;display:block;margin-top:6px}button{font:inherit;font-weight:600;padding:11px 22px;border-radius:999px;border:0;background:var(--c4);color:var(--c5);min-height:44px}button:disabled{opacity:.5}#barra{position:sticky;top:0;background:var(--c1);padding:6px 0 10px;display:flex;gap:10px;align-items:center}#err{white-space:pre-wrap;color:#c0392b}pre{white-space:pre-wrap;background:var(--c3);border-radius:12px;padding:12px}</style>
+<div id="barra"><button id="suona" disabled>Ascolta</button><span id="tempo"></span></div><h1 id="tit"></h1><p id="info"></p><div id="err"></div><div id="tracce"></div><div id="parole"></div>
+<script type="module">
+import { manda, attendi } from "./comune.js";
+const $ = i => document.getElementById(i), PPQ = 480, SR = 44100;
+// Strumenti: nome → programma General MIDI.
+const GM = { pianoforte: 0, piano: 0, "piano elettrico": 4, clavicembalo: 6, vibrafono: 11, marimba: 12, xilofono: 13, campane: 14, organo: 19, fisarmonica: 21, armonica: 22, chitarra: 24, "chitarra acustica": 25, "chitarra elettrica": 27, "chitarra distorta": 30, basso: 33, "basso elettrico": 33, contrabbasso: 32, "basso synth": 38, violino: 40, viola: 41, violoncello: 42, arpa: 46, archi: 48, coro: 52, voce: 53, tromba: 56, trombone: 57, tuba: 58, corno: 60, ottoni: 61, sax: 65, sassofono: 65, oboe: 68, fagotto: 70, clarinetto: 71, flauto: 73, ocarina: 79, lead: 80, synth: 81, pad: 88, batteria: -1, percussioni: -1, drums: -1 };
+const PERC = { cassa: 36, kick: 36, rullante: 38, snare: 38, bordo: 37, clap: 39, battimani: 39, charleston: 42, "hi-hat": 42, hihat: 42, chiuso: 42, aperto: 46, "charleston aperto": 46, pedale: 44, tom: 45, "tom basso": 41, "tom alto": 48, piatto: 49, crash: 49, ride: 51, tamburello: 54, campanaccio: 56, shaker: 70 };
+const SEMI = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11, do: 0, re: 2, mi: 4, fa: 5, sol: 7, la: 9, si: 11 };
+function altezza(x, perc) {
+  if (typeof x === "number") return Math.round(x);
+  const t = String(x).trim().toLowerCase(); if (perc && PERC[t] !== undefined) return PERC[t];
+  const m = t.match(/^(do|re|mi|fa|sol|la|si|[a-g])(#{1,2}|b{1,2}|♯|♭)?(-?\d)$/); if (!m) throw new Error(`nota non riconosciuta: "${x}"` + (perc ? " (per la batteria usa cassa, rullante, charleston, tom, piatto…)" : " (esempi validi: C4, F#3, Bb2, La4)"));
+  const a = m[2] ? (m[2][0] === "#" || m[2] === "♯" ? m[2].length : -m[2].length) : 0;
+  return 12 * (+m[3] + 1) + SEMI[m[1]] + a;
+}
+/** Dal testo JSON a un brano controllato: tracce con eventi {t, d, n, v} in battiti. */
+function leggi(testo) {
+  let b; try { b = JSON.parse(testo) } catch (e) { throw new Error("brano.json non è un JSON valido: " + e.message) }
+  const bpm = Math.min(300, Math.max(30, +b.bpm || 120)), tr = Array.isArray(b.tracce) ? b.tracce : []; if (!tr.length) throw new Error('manca "tracce"');
+  if (tr.length > 16) throw new Error("al massimo 16 tracce");
+  let canale = 0, tot = 0; const tracce = tr.map((x, i) => {
+    const s = String(x.strumento ?? "pianoforte").trim().toLowerCase(), prog = typeof x.strumento === "number" ? x.strumento : GM[s]; if (prog === undefined) throw new Error(`strumento sconosciuto: "${x.strumento}". Disponibili: ${Object.keys(GM).join(", ")}`);
+    const perc = prog < 0, ch = perc ? 9 : (canale === 9 ? ++canale : canale), ev = []; if (!perc) canale++; let t = 0;
+    if (!Array.isArray(x.note)) throw new Error(`traccia ${i + 1}: manca "note"`);
+    for (const e of x.note) {
+      if (!Array.isArray(e) || e.length < 2) throw new Error(`traccia ${i + 1}: ogni nota è [altezza, durata], trovato ${JSON.stringify(e)}`);
+      const d = +e[1]; if (!(d > 0 && d <= 64)) throw new Error(`traccia ${i + 1}: durata non valida in ${JSON.stringify(e)}`);
+      const nomi = Array.isArray(e[0]) ? e[0] : String(e[0]).trim().split(/[\s,+]+/), v = Math.min(127, Math.max(1, Math.round(+e[2] || 90)));
+      if (!/^(-|r|p|pausa|rest|_)?$/i.test(String(nomi[0]))) for (const n of nomi) { const a = altezza(n, perc); if (a < 0 || a > 127) throw new Error(`nota fuori estensione: ${n}`); ev.push({ t, d, n: a, v }) }
+      t += d; if (++tot > 20000) throw new Error("troppe note");
+    }
+    return { nome: String(x.nome || s).slice(0, 40), prog: Math.max(0, Math.min(127, prog)), perc, ch: Math.min(ch, 15), vol: Math.min(1, Math.max(0, x.volume ?? .8)), ev, lung: t };
+  });
+  const lung = Math.max(...tracce.map(t => t.lung)); if (!(lung > 0)) throw new Error("il brano è vuoto"); if (lung * 60 / bpm > 600) throw new Error("il brano supera 10 minuti");
+  const m = String(b.tempo || "4/4").match(/^(\d+)\/(\d+)$/);
+  return { titolo: String(b.titolo || "Brano").slice(0, 80), bpm, num: m ? +m[1] : 4, den: m ? +m[2] : 4, tracce, lung, sec: lung * 60 / bpm, parole: typeof b.parole === "string" ? b.parole.slice(0, 5000) : "" };
+}
+// ---- file MIDI standard (formato 1)
+function midi(b) {
+  const vlq = n => { const o = [n & 127]; while (n >>= 7) o.unshift(n & 127 | 128); return o }, s = t => [...new TextEncoder().encode(t)];
+  const pezzo = dati => [0x4d, 0x54, 0x72, 0x6b, dati.length >>> 24, dati.length >>> 16 & 255, dati.length >>> 8 & 255, dati.length & 255, ...dati];
+  const us = Math.round(6e7 / b.bpm), tit = s(b.titolo);
+  const o = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, b.tracce.length + 1, PPQ >> 8, PPQ & 255,
+    ...pezzo([0, 0xff, 3, ...vlq(tit.length), ...tit, 0, 0xff, 0x51, 3, us >> 16, us >> 8 & 255, us & 255, 0, 0xff, 0x58, 4, b.num, Math.round(Math.log2(b.den)), 24, 8, 0, 0xff, 0x2f, 0])];
+  for (const t of b.tracce) {
+    const n = s(t.nome), ev = []; for (const e of t.ev) { const a = Math.round(e.t * PPQ), z = Math.max(a + 1, Math.round((e.t + e.d) * PPQ) - (t.perc ? 0 : 6)); ev.push([a, 1, 0x90 | t.ch, e.n, e.v], [z, 0, 0x80 | t.ch, e.n, 0]) }
+    ev.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+    const d = [0, 0xff, 3, ...vlq(n.length), ...n, 0, 0xb0 | t.ch, 7, Math.round(t.vol * 127)]; if (!t.perc) d.push(0, 0xc0 | t.ch, t.prog);
+    let p = 0; for (const e of ev) { d.push(...vlq(e[0] - p), e[2], e[3], e[4]); p = e[0] } d.push(0, 0xff, 0x2f, 0); o.push(...pezzo(d));
+  }
+  return new Uint8Array(o);
+}
+// ---- suono: un sintetizzatore semplice, uguale per l'ascolto e per il file WAV
+const famiglia = p => p < 8 ? "piano" : p < 16 ? "campana" : p < 24 ? "organo" : p < 32 ? "pizzico" : p < 40 ? "basso" : p < 56 ? "archi" : p < 72 ? "fiato" : p < 80 ? "flauto" : p < 88 ? "lead" : "pad";
+const VOCI = { piano: ["triangle", .005, 1.6, .25], campana: ["sine", .002, 1.2, .1], organo: ["square", .02, 0, .9], pizzico: ["triangle", .003, .9, .1], basso: ["sawtooth", .008, .7, .5], archi: ["sawtooth", .09, 0, .85], fiato: ["square", .04, 0, .8], flauto: ["sine", .05, 0, .9], lead: ["square", .01, 0, .8], pad: ["sawtooth", .25, 0, .8] };
+async function suono(b) {
+  const c = new OfflineAudioContext(2, Math.ceil((b.sec + 1.5) * SR), SR), out = c.createDynamicsCompressor(); out.threshold.value = -14; out.ratio.value = 6; out.connect(c.destination);
+  const rum = c.createBuffer(1, SR, SR), rd = rum.getChannelData(0); let seme = 7; for (let i = 0; i < SR; i++) { seme = seme * 16807 % 2147483647; rd[i] = seme / 1073741823.5 - 1 }
+  const q = 60 / b.bpm, voci = Math.max(1, b.tracce.reduce((a, t) => a + (t.ev.length ? 1 : 0), 0));
+  b.tracce.forEach((t, i) => {
+    const bus = c.createGain(); bus.gain.value = t.vol * .5 / Math.sqrt(voci); const pan = c.createStereoPanner(); pan.pan.value = t.perc || b.tracce.length < 2 ? 0 : ((i % 2 ? 1 : -1) * .25 * Math.min(1, i)); bus.connect(pan).connect(out);
+    const f = famiglia(t.prog), [onda, att, dec, sos] = VOCI[f];
+    for (const e of t.ev) {
+      const t0 = e.t * q + .05, dur = e.d * q, v = e.v / 127, g = c.createGain(); g.connect(bus);
+      if (t.perc) {
+        if (e.n === 35 || e.n === 36) { const o = c.createOscillator(); o.frequency.setValueAtTime(150, t0); o.frequency.exponentialRampToValueAtTime(45, t0 + .12); g.gain.setValueAtTime(v * 1.8, t0); g.gain.exponentialRampToValueAtTime(.001, t0 + .28); o.connect(g); o.start(t0); o.stop(t0 + .3) }
+        else { const s = c.createBufferSource(); s.buffer = rum; const fl = c.createBiquadFilter(), piatto = [42, 44, 46, 49, 51, 54, 70].includes(e.n), lungo = e.n === 46 || e.n === 49 || e.n === 51 ? .45 : piatto ? .06 : .18; fl.type = piatto ? "highpass" : "bandpass"; fl.frequency.value = piatto ? 7000 : e.n >= 41 && e.n <= 48 && e.n !== 42 && e.n !== 44 && e.n !== 46 ? 90 + (e.n - 41) * 25 : 1800; fl.Q.value = piatto ? .7 : 1.2; g.gain.setValueAtTime(v * (piatto ? .5 : 1.2), t0); g.gain.exponentialRampToValueAtTime(.001, t0 + lungo); s.connect(fl).connect(g); s.start(t0); s.stop(t0 + lungo + .02)
+          if (e.n === 38 || e.n === 40) { const o = c.createOscillator(), g2 = c.createGain(); o.frequency.value = 190; g2.gain.setValueAtTime(v * .6, t0); g2.gain.exponentialRampToValueAtTime(.001, t0 + .1); o.connect(g2).connect(bus); o.start(t0); o.stop(t0 + .12) } }
+        continue;
+      }
+      const o = c.createOscillator(), fl = c.createBiquadFilter(), hz = 440 * 2 ** ((e.n - 69) / 12); o.type = onda; o.frequency.value = hz; fl.type = "lowpass"; fl.frequency.value = Math.min(12000, hz * (f === "pad" || f === "archi" ? 3 : 6) + 400);
+      const fine = t0 + dur, ril = f === "pad" || f === "archi" ? .25 : .08, picco = v * (onda === "sine" || onda === "triangle" ? 1 : .5);
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(picco, t0 + att);
+      if (dec) g.gain.exponentialRampToValueAtTime(Math.max(.001, picco * sos), t0 + att + Math.min(dec, Math.max(.05, dur))); else g.gain.setValueAtTime(picco * sos, t0 + att + .01);
+      g.gain.cancelScheduledValues(fine); g.gain.setTargetAtTime(0, fine, ril / 3); o.connect(fl).connect(g); o.start(t0); o.stop(fine + ril * 2);
+    }
+  });
+  return c.startRendering();
+}
+function wav(a) {
+  const n = a.length, o = new DataView(new ArrayBuffer(44 + n * 4)), s = (p, t) => [...t].forEach((c, i) => o.setUint8(p + i, c.charCodeAt(0)));
+  s(0, "RIFF"); o.setUint32(4, 36 + n * 4, true); s(8, "WAVEfmt "); o.setUint32(16, 16, true); o.setUint16(20, 1, true); o.setUint16(22, 2, true); o.setUint32(24, SR, true); o.setUint32(28, SR * 4, true); o.setUint16(32, 4, true); o.setUint16(34, 16, true); s(36, "data"); o.setUint32(40, n * 4, true);
+  const l = a.getChannelData(0), r = a.getChannelData(1); for (let i = 0; i < n; i++) { o.setInt16(44 + i * 4, Math.max(-1, Math.min(1, l[i])) * 32767, true); o.setInt16(46 + i * 4, Math.max(-1, Math.min(1, r[i])) * 32767, true) }
+  return new Uint8Array(o.buffer);
+}
+const NOMI = Object.fromEntries(Object.entries(GM).map(([k, v]) => [v, k]).reverse());
+let brano, audio, ctx, sorg;
+const mmss = s => Math.floor(s / 60) + ":" + String(Math.round(s % 60)).padStart(2, "0");
+function disegna(cv, t, lung) { const w = cv.width = cv.clientWidth * 2, h = cv.height = 92, x = cv.getContext("2d"), n = t.ev.map(e => e.n), a = Math.min(...n), z = Math.max(...n) + 1; x.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--c4"); for (const e of t.ev) x.fillRect(e.t / lung * w, h - 6 - (e.n - a) / (z - a) * (h - 12), Math.max(2, e.d / lung * w - 1), 5) }
+attendi(async m => {
+  if (m.esporta && brano) { try { const d = m.esporta === "mid" ? midi(brano) : wav(audio ||= await suono(brano)); manda({ esportato: m.esporta, dati: d.buffer }, [d.buffer]) } catch (e) { manda({ errore: String(e.message || e) }) } return }
+  if (typeof m.brano !== "string") return;
+  try {
+    brano = leggi(m.brano); audio = null; $("tit").textContent = brano.titolo; $("info").textContent = `${brano.bpm} battiti al minuto · ${brano.num}/${brano.den} · ${mmss(brano.sec)} · ${brano.tracce.reduce((a, t) => a + t.ev.length, 0)} note`;
+    $("tracce").innerHTML = ""; for (const t of brano.tracce) { const d = document.createElement("div"); d.className = "t"; const b = document.createElement("b"), s = document.createElement("span"), c = document.createElement("canvas"); b.textContent = t.nome; s.textContent = (t.perc ? "batteria" : NOMI[t.prog] || "strumento " + t.prog) + " · " + t.ev.length + " note"; d.append(b, s, c); $("tracce").append(d); if (t.ev.length) disegna(c, t, brano.lung) }
+    if (brano.parole) { const p = document.createElement("pre"); p.textContent = brano.parole; $("parole").replaceChildren(p) }
+    midi(brano); $("suona").disabled = false; manda({ fine: true, ok: true, formati: ["mid", "wav"], secondi: brano.sec, note: brano.tracce.reduce((a, t) => a + t.ev.length, 0), tracce: brano.tracce.length });
+  } catch (e) { $("err").textContent = "Errore nel brano: " + e.message; manda({ fine: true, ok: false, testo: String(e.message) }) }
+});
+$("suona").onclick = async () => {
+  const b = $("suona"); if (sorg) { sorg.stop(); return }
+  b.disabled = true; b.textContent = "Preparo…"; try { ctx ||= new AudioContext(); await ctx.resume(); audio ||= await suono(brano); sorg = ctx.createBufferSource(); sorg.buffer = audio; sorg.connect(ctx.destination); const t0 = ctx.currentTime; sorg.start(); b.textContent = "Ferma"; const i = setInterval(() => { $("tempo").textContent = mmss(Math.min(brano.sec, ctx.currentTime - t0)) + " / " + mmss(brano.sec) }, 250); sorg.onended = () => { clearInterval(i); sorg = null; b.textContent = "Ascolta"; $("tempo").textContent = "" } } catch (e) { $("err").textContent = "Non riesco a riprodurre: " + e.message; b.textContent = "Ascolta" } b.disabled = false;
+};
+</script>

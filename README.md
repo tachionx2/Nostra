@@ -11,6 +11,7 @@ La tua AI, a casa tua, ovunque sei. Nostra fa girare modelli aperti sul tuo PC W
 - **Scienza**: calcoli Python eseguiti davvero (numpy, scipy, sympy, matplotlib) con una libreria di formule verificate per ottica, fotonica, plasmonica, plasmi, astrofisica, chimica e meccanica.
 - **CAD e 3D**: pezzi parametrici con esportazione STEP, STL, GLB, OBJ; modelli 3D da un'immagine.
 - **Immagini e video** con modelli aperti.
+- **Musica**: brani da ascoltare e scaricare in MIDI e WAV. **Documenti**: ogni risposta lunga si scarica in Word.
 - **Più persone**: ogni utente ha i propri dati; il proprietario decide modelli, limiti e permessi.
 - **Quattro modi dal telefono**: PC collegato, modello sul telefono anche senza rete, servizio in rete scelto da te, oppure automatico tra PC e telefono.
 - **Articoli dal DOI**: trova, legge e cita la copia gratuita e legale, se esiste.

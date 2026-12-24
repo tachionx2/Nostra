@@ -18,7 +18,9 @@ class H(BaseHTTPRequestHandler):
         if "24 mesi" in sis: t = "Dura 24 mesi [1]."
         elif "Rispondi SOLO" in sis: t = "Non trovo questa informazione nei documenti."
         elif "gioco rotto" in ult and "compare questo errore" not in ult: t = "### FILE: index.html\n```html\n<h1>Rotto</h1><script>nonEsiste()</script>\n```\n"
-        elif "compare questo errore" in ult: t = "### FILE: index.html\n```html\n<h1>Riparato</h1>\n```\n"
+        elif "compare questo errore" in ult and "brano.json" not in ult: t = "### FILE: index.html\n```html\n<h1>Riparato</h1>\n```\n"
+        elif "brano" in ult and "stonato" in ult and "compare questo errore" not in ult: t = "### FILE: brano.json\n```json\n{\"tracce\": [{\"strumento\": \"pianoforte\", \"note\": [[\"H9\", 1]]}]}\n```\n"
+        elif "brano" in ult: t = "### FILE: brano.json\n```json\n" + '{"titolo": "Prova allegra", "bpm": 120, "tempo": "4/4", "tracce": [{"nome": "Melodia", "strumento": "pianoforte", "note": [["C4", 1], ["E4", 1], ["G4", 1], ["C5", 1], ["E4 G4 C5", 2], ["-", 1], ["Sol4", 1]]}, {"nome": "Basso", "strumento": "basso", "note": [["C2", 2], ["G2", 2], ["C2", 4]]}, {"nome": "Ritmo", "strumento": "batteria", "note": [["cassa", 1], ["charleston", 1], ["rullante", 1], ["charleston", 1], ["cassa", 1], ["charleston", 1], ["rullante", 1], ["piatto", 1]]}], "parole": "La la la"}' + "\n```\n"
         elif "app web" in ult: t = "Ecco\n### FILE: index.html\n```html\n<h1>Ciao</h1>\n```\nFatto."
         elif "lento" in ult: t = "parola " * 200
         else: t = f"Eco: {ult} ({len(r['messages'])} messaggi) à €"

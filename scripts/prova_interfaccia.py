@@ -24,6 +24,24 @@ with sync_playwright() as pw:
     # progetto web + prova
     g.click("#menu"); g.click("[data-v=progetti]"); g.click("#np"); g.fill("#pn","Gioco"); g.select_option("#pt","web"); g.click("dialog .p"); g.wait_for_selector("#nc"); g.click("#nc"); g.fill("#comp textarea","crea una app web"); g.click("#inv"); 
     f=g.frame_locator("dialog iframe"); f.locator("h1").wait_for(timeout=10000); ok(f.locator("h1").inner_text()=="Ciao","app web provata da sola nel riquadro isolato"); g.click("dialog .fine button >> nth=0")
+    # musica: dal testo al brano, ascolto, MIDI e WAV veri
+    import mido, wave, array
+    g.click("#menu"); g.click("[data-v=nuova]"); g.fill("#comp textarea","Componi un brano stonato per pianoforte"); g.click("#inv")
+    try:
+        f.get_by_text("Prova allegra").wait_for(timeout=30000); ok(True,"brano composto; nota sbagliata trovata e corretta da sola")
+        with g.expect_download() as d: g.click("dialog .fine .ex >> text=MID")
+        d.value.save_as("foto/brano.mid"); m=mido.MidiFile("foto/brano.mid"); n=[x for t in m.tracks for x in t if x.type=="note_on"]
+        ok(len(m.tracks)==4 and len(n)==19 and abs(m.length-4.0)<0.05 and {x.channel for x in n}=={0,1,9} and any(x.type=="program_change" and x.program==33 for t in m.tracks for x in t),f"file MIDI valido: {len(m.tracks)} tracce, {len(n)} note, {m.length:.2f} s")
+        with g.expect_download() as d: g.click("dialog .fine .ex >> text=WAV")
+        d.value.save_as("foto/brano.wav"); w=wave.open("foto/brano.wav"); c=array.array("h",w.readframes(w.getnframes())); picco=max(abs(x) for x in c)
+        ok(w.getframerate()==44100 and w.getnchannels()==2 and 5<w.getnframes()/44100<6 and 3000<picco<32767 and max(abs(x) for x in c[-2000:])<400,f"file WAV valido: {w.getnframes()/44100:.1f} s, picco {picco}")
+        f.locator("#suona").dispatch_event("click"); g.wait_for_timeout(2500); ok(f.locator("#suona").inner_text()=="Ferma" and f.locator("#err").inner_text()=="","ascolto avviato: "+f.locator("#suona").inner_text()+" "+f.locator("#err").inner_text()+" "+f.locator("#tempo").inner_text()); g.screenshot(path="foto/musica.png"); f.locator("#suona").dispatch_event("click")
+    except Exception as e: ok(False,"musica "+str(e)[:300])
+    g.click("dialog .fine button >> nth=0")
+    # documento Word da una risposta
+    import docx as leggi_docx
+    r=g.evaluate("""async()=>{const m=await import('./documento.js');const b=m.docx('# Trattato\\n\\nTesto **forte** con nome_file_x.\\n\\n- uno\\n- due\\n\\n| A | B |\\n|---|---|\\n| 1 | 2 |','T');return Array.from(new Uint8Array(await b.arrayBuffer()))}""")
+    open("foto/prova.docx","wb").write(bytes(r)); dd=leggi_docx.Document("foto/prova.docx"); ok(dd.paragraphs[0].style.name=="Heading 1" and "nome_file_x" in dd.paragraphs[1].text and dd.tables[0].rows[1].cells[1].text=="2","documento Word valido")
     ok(g.evaluate("""()=>{const d=document.createElement('div');d.className='idee';d.innerHTML='<div class=sch><button class=p>x</button></div>';document.body.append(d);const c=getComputedStyle(d.querySelector('button'));const r=c.color!==c.backgroundColor;d.remove();return r}"""),"pulsante del primo avvio leggibile")
     # senza scegliere nulla: progetto, prova e correzione automatici
     g.click("#menu"); g.click("[data-v=nuova]"); g.fill("#comp textarea","Crea un gioco rotto"); g.click("#inv")

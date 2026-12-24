@@ -367,7 +367,7 @@ impl Cervello {
                 let id = s(&r, "id");
                 if id.is_empty() {
                     let tipo = if s(&r, "tipo").is_empty() { "chat" } else { s(&r, "tipo") };
-                    ensure!(["chat", "web", "android", "scienza", "cad", "codice"].contains(&tipo) || programmi::TIPI.contains(&tipo), "tipo di progetto sconosciuto");
+                    ensure!(["chat", "web", "android", "scienza", "cad", "codice", "musica"].contains(&tipo) || programmi::TIPI.contains(&tipo), "tipo di progetto sconosciuto");
                     let id = casuale(8);
                     self.db.fai("INSERT INTO progetti(id,utente,nome,istruzioni,modello,tipo,solo_documenti,condiviso,creato) VALUES(?,?,?,?,?,?,?,?,?)", &[&id, &chi.id, &nome, &istr, &modello, &tipo, &solo, &cond, &adesso()])?;
                     if tipo == "android" {
@@ -577,7 +577,7 @@ impl Cervello {
                         "in_rete": m.remoto.as_ref().map(|x| &x.base), "installato": inst, "abilitato": !sp.contains(&m.id), "adatto_al_pc": if self.op.telefono { automatico::adatto_al_telefono(m, ram) } else { m.ram_gb <= ram + 1 }, "scarico": d, "acceso": self.motori.modello_acceso() == m.id}))
                 }).collect();
                 let comp: serde_json::Map<String, Value> = COMPITI.iter().map(|c| (c.to_string(), json!({"scelto": self.db.impostazione(&format!("compito.{c}")), "usato": self.scegli(c, "", chi).ok().map(|m| m.id)}))).collect();
-                Ok(Esito::Uno(json!({"modelli": v, "compiti": comp, "spazio_libero": spazio_libero(&self.op.dir), "ram_gb": ram})))
+                Ok(Esito::Uno(json!({"modelli": v, "compiti": comp, "spazio_libero": spazio_libero(&self.op.dir), "ram_gb": ram, "ram_libera": ram_libera()})))
             }
             "modelli_consigliati" => {
                 let (ram, video) = (ram_totale(), tokio::task::spawn_blocking(video_gb).await?);
@@ -1126,7 +1126,7 @@ impl Cervello {
             let tipo = s(p, "tipo");
             if tipo != "chat" {
                 if tipo == "scienza" { sis += GUIDA_SCIENZA } else { sis += codice::GUIDA }
-                match tipo { "web" => sis += codice::GUIDA_WEB, "cad" => sis += codice::GUIDA_CAD, "android" => sis += codice::GUIDA_ANDROID, t => sis += programmi::guida(t) }
+                match tipo { "web" => sis += codice::GUIDA_WEB, "musica" => sis += codice::GUIDA_MUSICA, "cad" => sis += codice::GUIDA_CAD, "android" => sis += codice::GUIDA_ANDROID, t => sis += programmi::guida(t) }
                 sis += &codice::contesto(&self.db, pid, (m.contesto as usize / 2) * 3 / 2)?;
             }
         } else if compito == "traduzione" {
@@ -1430,6 +1430,12 @@ fn ram_totale() -> u64 {
         s.refresh_memory();
         (s.total_memory() as f64 / 1073741824.0).ceil() as u64
     })
+}
+/// Memoria libera in questo momento, in byte.
+fn ram_libera() -> u64 {
+    let mut s = sysinfo::System::new();
+    s.refresh_memory();
+    s.available_memory()
 }
 fn spazio_libero(d: &std::path::Path) -> u64 {
     let d = std::fs::canonicalize(d).unwrap_or_else(|_| d.into());

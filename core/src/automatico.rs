@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 fn r(p: &str) -> Regex { Regex::new(p).unwrap() }
 macro_rules! re { ($n:ident, $p:expr) => { static $n: LazyLock<Regex> = LazyLock::new(|| r($p)); }; }
 
-re!(VERBO, r"(?i)\b(crea\w*|fai|fammi|facciamo|scriv\w*|svilupp\w*|programma(mi)?|costrui\w*|realizz\w*|progett\w*|model[le]\w*|genera\w*|prepara\w*|disegn\w*|simul\w*|calcol\w*|tracci\w*|vorrei|voglio|mi serve|ho bisogno|create|make|build|write|design|develop)\b");
+re!(VERBO, r"(?i)\b(crea\w*|compon\w*|arrangia\w*|fai|fammi|facciamo|scriv\w*|svilupp\w*|programma(mi)?|costrui\w*|realizz\w*|progett\w*|model[le]\w*|genera\w*|prepara\w*|disegn\w*|simul\w*|calcol\w*|tracci\w*|vorrei|voglio|mi serve|ho bisogno|create|make|build|write|design|develop)\b");
 re!(DOMANDA, r"^\s*(come (si|posso|funziona)|cos'?è|che cos|perch|spiega\w*|qual\w*|quando|chi|dove|quant\w*|differenz\w*|cosa (è|sono|significa)|what|why|how|who|when|traduc\w*|riassum\w*|corregg\w*|riscriv\w*)\b");
 re!(MEDIA, r"\b(immagin[ei]|foto(grafi[ae])?|illustrazion[ei]|poster|ritratt[oi]|sfond[oi]|wallpaper|logo|icona|video|filmat[oi]|clip|picture|image|disegno)\b");
 re!(TESTI, r"\b(email|e-mail|mail|lettera|libro|romanzo|racconto|poesia|articolo|tesi|trattato|saggio|riassunto|traduzione|capitolo|discorso|post|curriculum|relazione|frase|frasi|testo|messaggio)\b");
@@ -21,6 +21,7 @@ static ESPLICITI: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| [
 
 /// Oggetto richiesto: vale quello nominato per primo.
 static OGGETTI: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| [
+    (r"\bmidi\b|\bmp3\b|\bmelodi[ae]\b|\bbrano\b|\bmusica\b|\bmusichetta\b|\bcanzon[ei]\b|\bcolonna sonora\b|\bjingle\b|\bbase musicale\b|\bsuoneria\b|\bninna nanna\b|\bsong\b", "musica"),
     (r"\b(video)?gioc(o|hi|hino)\b|\bgame\b|\bsito\b|\bpagina web\b|\bweb ?app\b|\bapp(licazione)? web\b|\blanding\b|\bhtml\b|\bjavascript\b|\bcalcolatrice\b|\bwebsite\b", "web"),
     (r"\bapp(licazione)?\b.{0,25}\b(telefon\w*|cellulare|smartphone|mobile)\b", "android"),
     (r"\bobiettiv[oi] (ottic\w*|fotografic\w*)\b|\bdoppiett\w*|\btripletto\b|\bsistema ottico\b|\b(lente|lenti)\b.{0,40}\b(progett\w*|ottimizz\w*|aberrazion\w*|spot|focale|asferic\w*)\b|\bprogett\w*\b.{0,20}\b(lente|lenti)\b", "ottica"),
@@ -86,7 +87,7 @@ pub fn doi(testo: &str) -> Option<String> {
 }
 /// Sul telefono si creano solo i progetti che il telefono sa provare da solo.
 pub fn progetto_telefono(tipo: &str) -> &'static str {
-    match tipo { "web" => "web", "scienza" | "ottica" => "scienza", "cad" | "freecad" | "blender" | "3d" => "cad", _ => "codice" }
+    match tipo { "web" => "web", "musica" => "musica", "scienza" | "ottica" => "scienza", "cad" | "freecad" | "blender" | "3d" => "cad", _ => "codice" }
 }
 /// Modello migliore per il telefono: deve lasciare spazio ad Android, che ne usa più di metà.
 pub fn adatto_al_telefono(m: &Modello, ram: u64) -> bool { m.byte() / 1_000_000 <= ram * 300 }
@@ -171,7 +172,7 @@ mod prove {
             ("Scrivi un programma in C++ che ordina numeri", Some("cpp")), ("scrivi uno script PowerShell per rinominare file", Some("script")), ("crea un'estensione per Chrome che blocca siti", Some("estensione")), ("scrivi uno script python che legge un csv", Some("codice")),
             ("crea un programma Windows con interfaccia grafica per le note", Some("python")), ("scrivi una pagina PHP per i contatti", Some("codice")), ("Progetta un doppietto acromatico f=100 mm", Some("ottica")), ("simula una metalente a 1550 nm", Some("scienza")),
             ("calcola la riflettanza di un multistrato", Some("scienza")), ("calcola l'orbita di un satellite", Some("scienza")),
-            ("Crea un'immagine di un gioco da tavolo", None), ("fammi un video di un gatto", None), ("scrivi una email per presentare la mia app", None), ("scrivi un libro sui giochi", None), ("come si crea un gioco?", None),
+            ("Componi una melodia allegra per pianoforte", Some("musica")), ("crea una canzone rock con batteria", Some("musica")), ("fammi un jingle in MIDI", Some("musica")), ("scrivi il testo di una canzone d'amore", None), ("crea un gioco con la musica", Some("web")), ("Crea un'immagine di un gioco da tavolo", None), ("fammi un video di un gatto", None), ("scrivi una email per presentare la mia app", None), ("scrivi un libro sui giochi", None), ("come si crea un gioco?", None),
             ("Ciao, come stai?", None), ("Traduci in inglese: crea un sito", None), ("spiega cos'è un plasma", None), ("scrivi una poesia sul mare", None),
         ] { assert_eq!(progetto(t), a, "{t}"); }
         assert_eq!(progetto("Sviluppa un sistema che gestisce le prenotazioni di un ristorante"), Some("web"));
