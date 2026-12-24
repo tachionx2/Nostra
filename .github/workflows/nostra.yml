@@ -22,7 +22,7 @@ jobs:
       - run: python3 scripts/librerie.py && touch web/lib/pyodide/completo
       - run: pip install numpy playwright mido python-docx openpyxl python-pptx odfpy pypdf && (cd web/py && python3 prova_fisica.py)
       - run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg
-      - run: cargo test --workspace --exclude nostra-jni
+      - run: timeout 1500 cargo test --workspace --exclude nostra-jni
       - run: cargo build --release -p nostra-server
       - run: python3 scripts/prova_reale.py target/release/Nostra
       - run: python3 scripts/prova_interfaccia.py target/release/Nostra

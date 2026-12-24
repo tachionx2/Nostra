@@ -1271,6 +1271,7 @@ impl Cervello {
         let mut con_temperatura = true;
         // Controllo incrociato del codice: prima di consegnare, la sintassi viene verificata e gli errori corretti da sola.
         let mut correzioni = 0;
+        let mut riletto = false;
         loop {
         let ris = loop {
             let mut corpo = json!({"messages": storia, "stream": true});
@@ -1331,6 +1332,19 @@ impl Cervello {
         }
         ensure!(finito || !v.testo.lock().unwrap().is_empty(), "il modello non ha risposto");
         let t0 = v.testo.lock().unwrap().clone();
+        // Un modello piccolo a volte dice "non trovo" anche quando la fonte parla proprio di quello: se domanda e fonte hanno parole in comune, rilegge una volta.
+        if solo && !riletto && t0.trim_start().starts_with("Non trovo questa informazione") {
+            let chiavi: Vec<String> = testo.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|p| p.chars().count() > 3).map(String::from).collect();
+            let comuni = |x: &Value| { let f = s(x, "testo").to_lowercase(); chiavi.iter().filter(|k| f.contains(k.as_str())).count() };
+            if elenco.iter().any(|x| comuni(x) >= 2 || (comuni(x) >= 1 && chiavi.len() == 1)) {
+                riletto = true;
+                v.di(json!({"stato": "rileggo i documenti"}));
+                if let Some(c) = storia[0]["content"].as_str().map(String::from) { storia[0]["content"] = format!("{c}\n\nRileggi con attenzione le fonti: se una di esse contiene la risposta, anche con parole diverse da quelle della domanda, riportala citando la fonte.").into(); }
+                v.testo.lock().unwrap().clear();
+                v.di(json!({"testo": ""}));
+                continue
+            }
+        }
         let errori = if solo || compito == "traduzione" { vec![] } else { crate::verifica::risposta(&t0) };
         if errori.is_empty() {
             if correzioni > 0 { v.di(json!({"avviso": "Controllo automatico: ho trovato e corretto errori nel codice prima di consegnarlo."})); }

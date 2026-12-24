@@ -34,6 +34,7 @@ class H(BaseHTTPRequestHandler):
             src = ult.split("TEXT:\n")[1]
             t = "short" if "blocco difettoso" in src and getattr(H, "visto", 0) == 0 and not setattr(H, "visto", 1) else " ".join("EN_" + w for w in src.split())
         elif "24 mesi" in sis: t = "Dura 24 mesi [1]."
+        elif "Rispondi SOLO" in sis and "Rileggi con attenzione" in sis and "orario di apertura" in sis: t = "Apriamo alle 9 [1]."
         elif "Rispondi SOLO" in sis: t = "Non trovo questa informazione nei documenti."
         elif "gioco rotto" in ult and "compare questo errore" not in ult: t = "### FILE: index.html\n```html\n<h1>Rotto</h1><script>nonEsiste()</script>\n```\n"
         elif "compare questo errore" in ult and "brano.json" not in ult: t = "### FILE: index.html\n```html\n<h1>Riparato</h1>\n```\n"

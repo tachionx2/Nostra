@@ -131,6 +131,13 @@ async fn progetti_documenti_codice() {
     // domanda senza risposta: finisce nell'elenco da completare
     tutto(c.esegui(&chi, json!({"op": "chat_invia", "progetto": p, "testo": "Avete negozi a Torino?"})).await.unwrap()).await;
     assert_eq!(uno(c, &chi, json!({"op": "documenti", "progetto": p})).await["domande"].as_array().unwrap().len(), 1);
+    // il modello dice "non trovo" ma la fonte parla proprio di quello: rilegge una volta e risponde
+    let o = uno(c, &chi, json!({"op": "progetto_salva", "nome": "Orari", "istruzioni": "", "solo_documenti": true})).await["id"].clone();
+    uno(c, &chi, json!({"op": "documento_aggiungi", "progetto": o, "nome": "Orari", "testo": "Il nostro orario di apertura va dalle 9 alle 18.", "tipo": "risposta"})).await;
+    let v = tutto(c.esegui(&chi, json!({"op": "chat_invia", "progetto": o, "testo": "Qual è l'orario di apertura?"})).await.unwrap()).await;
+    assert_eq!(testo(&v), "Apriamo alle 9 [1].");
+    let v = tutto(c.esegui(&chi, json!({"op": "chat_invia", "progetto": o, "testo": "Vendete biciclette elettriche?"})).await.unwrap()).await;
+    assert_eq!(testo(&v), "Non trovo questa informazione nei documenti.");
     // codice
     let w = uno(c, &chi, json!({"op": "progetto_salva", "nome": "Gioco", "tipo": "web"})).await["id"].clone();
     let v = tutto(c.esegui(&chi, json!({"op": "chat_invia", "progetto": w, "testo": "crea una app web"})).await.unwrap()).await;
