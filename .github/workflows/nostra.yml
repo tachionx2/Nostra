@@ -77,7 +77,10 @@ jobs:
           NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
           cmake -S "$RUNNER_TEMP/sd" -B "$RUNNER_TEMP/sd/b" -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release -DGGML_OPENMP=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXE_LINKER_FLAGS="-Wl,-z,max-page-size=16384"
           cmake --build "$RUNNER_TEMP/sd/b" -j4 --target sd-cli || cmake --build "$RUNNER_TEMP/sd/b" -j4
-          F=$(find "$RUNNER_TEMP/sd/b" -type f \( -name sd-cli -o -name sd \) | head -1); file "$F"; ls -l "$F"
+          F=$(find "$RUNNER_TEMP/sd/b" -type f \( -name sd-cli -o -name sd \) | head -1)
+          T="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"; "$T/llvm-strip" --strip-all "$F"; "$T/llvm-readelf" -d "$F" | grep NEEDED; file "$F"; ls -l "$F"
+          # Deve dipendere solo dalle librerie di sistema di Android, altrimenti sul telefono non partirebbe.
+          ! "$T/llvm-readelf" -d "$F" | grep NEEDED | grep -vE "lib(c|m|dl|log|android)\.so"
           cp "$F" android/app/src/main/jniLibs/arm64-v8a/libsd-cli.so; echo "MOTORE IMMAGINI ANDROID: PRONTO"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
