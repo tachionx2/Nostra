@@ -85,6 +85,16 @@ pub fn traduci_documento(t: &str) -> bool {
     regex::Regex::new(r"\b(traduc\w*|tradur\w*|translat\w*)\b.{0,60}\b(documento|file|libro|pdf|testo allegato|allegato|manuale|articolo|capitoli|tutto|intero|document|book|paper|whole|entire)\b").unwrap().is_match(&t)
 }
 
+/// Un film di più inquadrature (storyboard, cortometraggio, video lungo): restituisce la durata in secondi.
+pub fn film(t: &str) -> Option<u64> {
+    let t: String = t.to_lowercase().chars().take(600).collect();
+    let re = |p: &str| regex::Regex::new(p).unwrap();
+    if !re(r"\b(crea|genera|fai|fammi|realizza|produci|gira|monta|voglio|vorrei|create|generate|make|prepara)\w*\b").is_match(&t) { return None }
+    let durata = re(r"(\d{1,3})\s*(secondi|sec\b|s\b|seconds|minut[oi]|min\b|minutes?)").captures(&t).map(|c| c[1].parse::<u64>().unwrap_or(0) * if c[2].starts_with("min") { 60 } else { 1 }).filter(|_| re(r"\b(video|filmato|film|clip|corto\w*|trailer|spot|animazione|storyboard)\b").is_match(&t));
+    let genere = re(r"\b(storyboard|cortometraggio|corto animato|short film|trailer|spot pubblicitario|più scene|piu scene|diverse scene|multiple scenes|\d+ (scene|inquadrature|shots|scenes))\b").is_match(&t);
+    match durata { Some(d) if d > 6 => Some(d.min(48)), Some(_) if !genere => None, _ if genere => Some(durata.unwrap_or(20).max(8)), _ => None }
+}
+
 pub fn doi(testo: &str) -> Option<String> {
     re!(DOI, r#"\b10\.\d{4,9}/[^\s"<>\[\]]+"#);
     let d = DOI.find(testo)?.as_str().trim_end_matches(['.', ',', ';', ':', '?', '!', '\'', '»']);
@@ -188,8 +198,7 @@ pub fn consigliati(cat: &Catalogo, ram: u64, video: u64, liberi: u64) -> Vec<Mod
             _ => 0.0,
         };
         // Per programmare, a parità, meglio un modello nato per il codice.
-        // A parità di dimensioni vince il modello più versatile; i modelli con licenza solo non commerciale non si consigliano da soli.
-        if m.licenza.to_lowercase().contains("non-commercial") || m.licenza.to_lowercase().contains("non commerciale") { return 0.0 }
+        // A parità di dimensioni vince il modello più versatile.
         gb * peso * (1.0 + 0.03 * m.adatto_a.len() as f64) * if a == "codice" && m.adatto_a.len() > 3 { 0.85 } else { 1.0 }
     };
     let migliore = |tipo: &str, a: &str| cat.modelli.iter().filter(|m| m.tipo == tipo && m.remoto.is_none() && !m.id.starts_with("mio-") && m.adatto_a.iter().any(|x| x == a) && voto(m, a) > 0.0)
@@ -289,6 +298,17 @@ mod catalogo_vero {
             assert!(v.iter().any(|m| m.tipo == "testo"), "nessun modello di testo per {ram}/{video}");
             assert!(v.iter().all(|m| giudizio(m, ram, video).0 != "troppo"));
             assert_eq!(v.iter().any(|m| m.tipo == "video"), video >= 8, "video per {ram}/{video}");
+        }
+    }
+}
+#[cfg(test)]
+mod prove_film {
+    use super::film;
+    #[test]
+    fn riconosce_i_film() {
+        for (t, s) in [("Crea uno storyboard di un gatto in un faro", Some(20)), ("Fai un video di 20 secondi di una gara di barche", Some(20)), ("crea un cortometraggio di 1 minuto", Some(48)), ("Genera un trailer per il mio gioco", Some(20)),
+            ("Crea un video di un gatto che corre", None), ("crea un video di 5 secondi di un cane", None), ("che cos'è uno storyboard?", None), ("crea un'immagine di una scena di 20 secondi", None), ("fai un video con 4 scene di un robot", Some(20)), ("scrivi un saggio di 30 minuti di lettura", None)] {
+            assert_eq!(film(t), s, "{t}");
         }
     }
 }

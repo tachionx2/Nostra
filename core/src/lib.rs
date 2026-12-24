@@ -4,6 +4,7 @@ pub mod cervello;
 pub mod coda;
 pub mod codice;
 pub mod verifica;
+pub mod lingua;
 pub mod db;
 pub mod fonti;
 pub mod motori;

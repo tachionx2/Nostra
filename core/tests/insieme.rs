@@ -240,6 +240,7 @@ async fn opere_lunghe() {
     let chi = c.proprietario().unwrap();
     let e = |r: Value| { let (c, chi) = (c.clone(), chi.clone()); async move { match c.esegui(&chi, r).await { Ok(x) => tutto(x).await, Err(e) => vec![json!({"errore": e.to_string()})] } } };
     let leggi = |id: String| { let e = &e; async move { let v = e(json!({"op": "file_leggi", "id": id})).await; let mut d = vec![]; for x in &v { if let Some(b) = x["b"].as_str() { d.extend(nostra_core::codice::da_b64(b).unwrap()) } } String::from_utf8(d).unwrap() } };
+    unsafe { std::env::set_var("NOSTRA_REVISORE_SEMPRE", "1") };
     // un libro: indice, sezioni, controllo incrociato, riscrittura, file unico
     let v = e(json!({"op": "chat_invia", "testo": "Scrivi un romanzo breve di 24 pagine su una guardiana del faro", "compito": "auto", "cerca": "auto"})).await;
     let fine = v.last().unwrap();
@@ -286,6 +287,14 @@ async fn opere_lunghe() {
     assert_eq!(doc2.split_whitespace().count(), libro1, "il libro ripreso non è completo");
     assert!(doc2.contains("## 1. L'arrivo") && doc2.contains("## 3. Il mattino"));
 
+    // la lingua è quella della richiesta, anche se il modello parte in spagnolo: indice rifatto e sezioni riscritte
+    let v = e(json!({"op": "chat_invia", "testo": "Scrivi un manuale di 10 pagine sulla cura delle piante da appartamento", "compito": "auto", "cerca": "auto"})).await;
+    assert_eq!(v.last().unwrap()["esito"], "ok", "{}", v.last().unwrap());
+    let t = testo(&v);
+    let d = leggi(v.iter().find_map(|x| x["file"].as_str()).unwrap().to_string()).await;
+    assert!(t.contains("Guida alle piante") && d.contains("## 1. La luce") && !d.contains("plantas") && !d.contains("Guía"), "{t}\n{}", &d[..400]);
+    assert!(t.contains("sezioni riscritte dopo un controllo: 3"), "{t}");
+
     // codice con un errore di sintassi: trovato e corretto prima della consegna
     let w = e(json!({"op": "progetto_salva", "nome": "Sito", "tipo": "web"})).await[0]["id"].clone();
     let v = e(json!({"op": "chat_invia", "progetto": w, "testo": "Fai una pagina sbagliata"})).await;
@@ -298,4 +307,49 @@ async fn opere_lunghe() {
     let v = e(json!({"op": "chat_invia", "testo": "Quanto dura la garanzia?", "file": [id], "cerca": "no"})).await;
     assert_eq!(testo(&v), "Dura 24 mesi [1].");
     assert_eq!(v.iter().find_map(|x| x["fonti"].as_array()).unwrap()[0]["origine"], "Allegato");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn film_e_montaggio() {
+    if std::process::Command::new("ffmpeg").arg("-version").output().is_err() { eprintln!("senza FFmpeg la prova del montaggio si salta"); return }
+    let b = banco();
+    let c = &b.c;
+    let diario = b.dir.join("sd.log");
+    unsafe { std::env::set_var("NOSTRA_SD", PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/finto-sd.py")); std::env::set_var("NOSTRA_SD_LOG", &diario); }
+    for id in ["flux2-klein-4b", "wan2.2-5b"] {
+        let m = c.catalogo().modelli.into_iter().find(|m| m.id == id).unwrap();
+        let d = c.motori.dir_modello(id);
+        std::fs::create_dir_all(&d).unwrap();
+        for f in m.file { std::fs::File::create(d.join(f.nome)).unwrap().set_len(f.byte).unwrap(); }
+    }
+    let chi = c.proprietario().unwrap();
+    let e = |r: Value| { let (c, chi) = (c.clone(), chi.clone()); async move { match c.esegui(&chi, r).await { Ok(x) => tutto(x).await, Err(e) => vec![json!({"errore": e.to_string()})] } } };
+    let salva = |id: String, nome: &'static str| { let (e, dir) = (&e, b.dir.clone()); async move { let v = e(json!({"op": "file_leggi", "id": id})).await; let mut d = vec![]; for x in &v { if let Some(b) = x["b"].as_str() { d.extend(nostra_core::codice::da_b64(b).unwrap()) } } let p = dir.join(nome); std::fs::write(&p, d).unwrap(); p } };
+    let durata = |p: &std::path::Path| { let o = std::process::Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=duration:stream=codec_name,width,height", "-of", "csv=p=0"]).arg(p).output().unwrap(); String::from_utf8_lossy(&o.stdout).replace('\n', " ") };
+    // uno storyboard: tre inquadrature, fotogrammi chiave coerenti, clip, film montato
+    let v = e(json!({"op": "chat_invia", "testo": "Crea uno storyboard di 12 secondi: un gatto arancione esplora un faro", "compito": "auto", "cerca": "auto"})).await;
+    assert_eq!(v.last().unwrap()["esito"], "ok", "{}", v.last().unwrap());
+    let t = testo(&v);
+    assert!(t.contains("## Il gatto del faro") && t.contains("| 3 | The cat looks at the sea") && !t.contains("Extra shot") && t.contains("film montato (12 secondi)"), "{t}");
+    let file: Vec<String> = v.iter().find_map(|x| x["file_tutti"].as_array()).unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+    assert_eq!(file.len(), 4, "un film e tre fotogrammi");
+    let d = durata(&salva(file[0].clone(), "film.mp4").await);
+    assert!(d.contains("h264,832,480") && d.split_whitespace().last().unwrap().parse::<f64>().unwrap() > 11.5, "{d}");
+    let righe: Vec<Value> = std::fs::read_to_string(&diario).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(righe.len(), 6);
+    // il primo fotogramma nasce dal testo; gli altri lo usano come riferimento; ogni clip parte dal suo fotogramma
+    assert_eq!(righe.iter().map(|x| (x["video"] == true, x["r"].as_u64().unwrap(), x["i"] == true)).collect::<Vec<_>>(), [(false, 0, false), (true, 0, true), (false, 1, false), (true, 0, true), (false, 1, false), (true, 0, true)]);
+    assert!(righe[0]["p"].as_str().unwrap().contains("orange tabby cat") && righe[2]["p"].as_str().unwrap().contains("orange tabby cat") && righe[1]["p"].as_str().unwrap().starts_with("the cat walks in"));
+    // un video normale resta un video normale
+    let mut clip = vec![];
+    for q in ["Crea un video di un gatto che corre", "Crea un video di un cane che salta"] {
+        let v = e(json!({"op": "chat_invia", "testo": q, "compito": "auto", "cerca": "auto", "secondi": 2})).await;
+        assert_eq!(testo(&v), "Ecco il video.");
+        clip.push(v.iter().find_map(|x| x["file"].as_str()).unwrap().to_string());
+    }
+    // due video allegati: montaggio
+    let v = e(json!({"op": "chat_invia", "testo": "Unisci questi due video", "file": clip})).await;
+    assert!(testo(&v).contains("2 video uniti"), "{}", testo(&v));
+    let d = durata(&salva(v.iter().find_map(|x| x["file"].as_str()).unwrap().to_string(), "unito.mp4").await);
+    assert!(d.contains("h264,1280,720") && d.split_whitespace().last().unwrap().parse::<f64>().unwrap() > 3.9, "{d}");
 }

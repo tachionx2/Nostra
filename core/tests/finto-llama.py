@@ -15,7 +15,9 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200); self.end_headers()
         if not r.get("stream"):
             self.wfile.write(json.dumps({"choices": [{"message": {"content": "optical metasurface"}}]}).encode()); return
-        if "You plan long written works" in sis: t = "TITLE: Il faro di Marta\nLANGUAGE: Italian\nSTYLE: Romanzo breve, tono caldo, terza persona al passato.\nFACTS:\n- Marta, 34 anni, guardiana del faro\n- Il faro si trova a Punta Secca\n- Il gatto si chiama Sale\nCHAPTERS:\n1. L'arrivo :: Marta arriva al faro.\n2. La tempesta :: Una notte di burrasca.\n3. Il mattino :: Il mare si calma."
+        if "You plan long written works" in sis and "piante" in ult: t = ("TITLE: Guía de plantas\nLANGUAGE: Spanish\nSTYLE: Guía práctica.\nFACTS:\n- Las plantas necesitan luz\nCHAPTERS:\n1. La luz :: Las plantas necesitan la luz del sol para crecer en el hogar.\n2. El agua :: Cómo regar las plantas de la casa y con qué frecuencia.\n3. La tierra :: El sustrato para las plantas y los abonos que se usan." if getattr(H, "piante", 0) == 0 and not setattr(H, "piante", 1) else "TITLE: Guida alle piante\nLANGUAGE: Spanish\nSTYLE: Guida pratica.\nFACTS:\n- Le piante hanno bisogno di luce\nCHAPTERS:\n1. La luce :: Le piante hanno bisogno della luce del sole per crescere in casa.\n2. L'acqua :: Come si annaffiano le piante di casa e con quale frequenza.\n3. La terra :: Il terriccio per le piante e i concimi che si usano.")
+        elif "film director" in sis: t = "TITLE: Il gatto del faro\nCHARACTERS: an orange tabby cat with green eyes and a red collar\nSTYLE: warm sunset light, soft colours\nSHOTS:\n1. The cat sits at the lighthouse door :: the cat walks in, the camera follows\n2. The cat climbs the spiral stairs :: the camera rises with the cat\n3. The cat looks at the sea from the lantern room :: slow zoom out\n4. Extra shot :: not needed"
+        elif "You plan long written works" in sis: t = "TITLE: Il faro di Marta\nLANGUAGE: Italian\nSTYLE: Romanzo breve, tono caldo, terza persona al passato.\nFACTS:\n- Marta, 34 anni, guardiana del faro\n- Il faro si trova a Punta Secca\n- Il gatto si chiama Sale\nCHAPTERS:\n1. L'arrivo :: Marta arriva al faro.\n2. La tempesta :: Una notte di burrasca.\n3. Il mattino :: Il mare si calma."
         elif "You plan the sections" in sis: t = "1. Prima parte :: Inizio del capitolo.\n2. Seconda parte :: Fine del capitolo."
         elif "strict editor" in sis: t = "NO: il gatto si chiama Sale, non Pepe" if "Pepe" in ult else "OK"
         elif "running summary" in sis: t = "Marta, guardiana del faro di Punta Secca, vive con il gatto Sale. " + "Finora ha affrontato gli eventi narrati nelle sezioni precedenti con calma e attenzione. " * 2
@@ -24,6 +26,7 @@ class H(BaseHTTPRequestHandler):
             corta = "La tempesta" in ult.split("CURRENT CHAPTER")[1][:40] and "-> 1" in ult and n == 0
             sbagliata = "Il mattino" in ult.split("CURRENT CHAPTER")[1][:40] and "-> 2" in ult and n == 0
             base = "Marta salì la scala del faro di Punta Secca con il gatto %s alle calcagna, e ogni gradino aveva un suono diverso sotto i suoi passi numero %d. "
+            if "Guida alle piante" in ult and n == 0: base = "Las plantas de interior necesitan luz y agua para crecer bien en el hogar, y este es el párrafo número %s%d de la guía. "
             t = "Ecco la sezione:\n\n" + ("Troppo corta." if corta else "".join(base % ("Pepe" if sbagliata else "Sale", i) for i in range(34)))
         elif "one language name" in sis: t = "English"
         elif "glossaries for translators" in sis: t = "faro = lighthouse\nMarta = Marta"

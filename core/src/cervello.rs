@@ -41,6 +41,8 @@ pub enum Esito {
 
 #[path = "opera.rs"]
 mod opera;
+#[path = "film.rs"]
+mod film;
 
 struct Vivo {
     testo: Mutex<String>,
@@ -592,7 +594,7 @@ impl Cervello {
                 let (ram, video) = (ram_totale(), tokio::task::spawn_blocking(video_gb).await?);
                 let scelte: Vec<Value> = if self.op.telefono { automatico::scelte_telefono(&self.catalogo(), ram).iter().map(|(m, g)| json!({"id": m.id, "nome": m.nome, "byte": m.byte(), "giudizio": g, "installato": self.motori.installato(m)})).collect() } else { vec![] };
                 let v = if self.op.telefono { self.catalogo().modelli.into_iter().filter(|m| m.remoto.is_none() && !m.id.starts_with("mio-") && automatico::adatto_al_telefono(m, ram) && m.adatto_a.iter().any(|a| a == "chat")).max_by_key(|m| m.byte()).into_iter().collect() } else { automatico::consigliati(&self.catalogo(), ram, video, spazio_libero(&self.op.dir)) };
-                Ok(Esito::Uno(json!({"ram_gb": ram, "video_gb": video, "scelte": scelte, "modelli": v.iter().map(|m| json!({"id": m.id, "nome": m.nome, "tipo": m.tipo, "byte": m.byte(), "installato": self.motori.installato(m)})).collect::<Vec<_>>()})))
+                Ok(Esito::Uno(json!({"ram_gb": ram, "video_gb": video, "scelte": scelte, "modelli": v.iter().map(|m| json!({"id": m.id, "nome": m.nome, "tipo": m.tipo, "byte": m.byte(), "licenza": m.licenza, "installato": self.motori.installato(m)})).collect::<Vec<_>>()})))
             }
             "modello_installa" => {
                 let m = self.modello(s(&r, "id"))?;
@@ -668,7 +670,7 @@ impl Cervello {
             "motori" => {
                 let sc = self.scarichi.lock().unwrap();
                 let c = self.cat.read().unwrap();
-                let v: Vec<Value> = [("llama", "Testo e codice"), ("sd", "Immagini e video"), ("trellis", "3D")].iter().filter(|(m, _)| c.motori.get(*m).is_some_and(|x| x.file.contains_key(SISTEMA))).map(|(m, n)| json!({
+                let v: Vec<Value> = [("llama", "Testo e codice"), ("sd", "Immagini e video"), ("trellis", "3D")].iter().filter(|(m, _)| c.motori.get(*m).is_some_and(|x| crate::motori::file_sistema(x).is_some())).map(|(m, n)| json!({
                     "id": m, "nome": n, "versioni": self.motori.versioni(m), "fornito": self.motori.fisso.is_some(), "repo": repo_motore(m),
                     "scarico": sc.get(&format!("motore.{m}")).map(|x| json!({"fatto": x.fatto.load(Ordering::Relaxed), "totale": x.totale.load(Ordering::Relaxed), "errore": *x.errore.lock().unwrap()}))})).collect();
                 Ok(Esito::Uno(json!({"motori": v})))
@@ -1008,6 +1010,8 @@ impl Cervello {
                 _ => indovina(&testo, !imm.is_empty()),
             }.into();
         }
+        // Uno storyboard o un film di più scene è un lavoro video, anche se la parola "video" non c'è.
+        if ["", "auto"].contains(&s(r, "compito")) && !self.op.telefono && prog.as_ref().is_none_or(|p| s(p, "tipo") == "chat") && automatico::film(&testo).is_some() && self.scegli("video", "", chi).is_ok() { compito = "video".into(); }
         ensure!(COMPITI.contains(&compito.as_str()), "compito sconosciuto");
         if compito == "immagine" && !imm.is_empty() { compito = "modifica".into(); }
         ensure!(compito != "modifica" || !imm.is_empty(), "allega un'immagine di partenza");
@@ -1092,9 +1096,11 @@ impl Cervello {
         };
         let mut carte: Vec<(String, String)> = vec![];
         let mut imm: Vec<String> = vec![];
+        let mut filmati: Vec<String> = vec![];
         for f in rif {
             let (x, p) = self.file_di(chi, f)?;
             if s(&x, "mime").starts_with("image/") { imm.push(f.clone()); continue }
+            if s(&x, "mime").starts_with("video/") { filmati.push(f.clone()); continue }
             if m.tipo != "testo" { continue }
             v.di(json!({"stato": format!("leggo {}", s(&x, "nome"))}));
             let (nome, dati) = (s(&x, "nome").to_string(), tokio::fs::read(&p).await?);
@@ -1106,6 +1112,8 @@ impl Cervello {
             }
         }
         let rif = &imm[..];
+        if filmati.len() >= 2 { return self.unisci_video(chi, conv, &filmati, v).await }
+        if m.tipo == "video" { if let Some(sec) = automatico::film(testo) { return self.film(chi, r, conv, testo, sec, m, rif, v).await } }
         if m.tipo != "testo" {
             if m.tipo == "3d" && rif.is_empty() {
                 let im = self.scegli("immagine", "", chi)?;
@@ -1454,6 +1462,8 @@ impl Cervello {
             let (id, p, registra) = self.nuovo_file(chi, nome, mime);
             std::fs::copy(f, p)?;
             registra(self)?;
+            // Dentro un lavoro più grande (uno storyboard) il file è solo un passo intermedio.
+            if r["_muto"] == true { return Ok(id) }
             self.db.fai("UPDATE messaggi SET file=? WHERE conv=? AND stato='in_corso'", &[&json!([id]).to_string(), &conv])?;
             *v.testo.lock().unwrap() = match compito { "video" => "Ecco il video.", "3d" => "Ecco il modello 3D.", "modifica" => "Ecco l'immagine modificata.", _ => "Ecco l'immagine." }.into();
             v.di(json!({"file": id, "mime": mime, "testo": *v.testo.lock().unwrap()}));

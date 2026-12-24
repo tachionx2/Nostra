@@ -31,6 +31,8 @@ try:
             if p.poll() is not None: sys.exit("il programma si e' chiuso")
     installa("qwen3.5-2b"); t = time.time()
     r = testo(api("chat_invia", testo="Qual è la capitale della Francia?")); print("risposta:", r, f"({time.time()-t:.1f} s)"); assert "Pari" in r
+    if os.environ.get("PROVA_BREVE"):
+        d = open(os.path.join(D, "motore.log"), errors="replace").read(); print("motore:", [l for l in d.splitlines() if "ulkan" in l or "offload" in l][:6]); print("BREVE: TUTTO BENE"); raise SystemExit(0)
     pr = api("progetto_salva", nome="FAQ", istruzioni="", solo_documenti=True)[0]["id"]
     api("documento_aggiungi", progetto=pr, nome="Garanzia", testo="Domanda: Quanto dura la garanzia?\nRisposta: La garanzia dura 37 mesi.", tipo="risposta")
     for q in ("Quanto dura la garanzia?", "Per quanti mesi vale la garanzia?", "garanzia"):
@@ -44,6 +46,8 @@ try:
     idf = next(x["file"] for x in v if "file" in x); doc = b"".join(base64.b64decode(x["b"]) for x in api("file_leggi", id=idf) if "b" in x).decode()
     print("OPERA", r[:300].replace("\n", " "), "|", len(doc.split()), "parole,", doc.count("\n## "), "titoli,", f"{time.time()-t:.0f} s"); print(doc[:600])
     assert len(doc.split()) > 1200 and doc.count("\n## ") >= 3, "opera troppo corta o senza capitoli"
+    it, es = sum(doc.count(x) for x in (" delle ", " che ", " è ", " sono ", " gli ")), sum(doc.count(x) for x in (" los ", " las ", " y ", " está ", " el "))
+    print("lingua: parole italiane", it, "spagnole", es); assert it > es * 3, "il manuale non è in italiano"
     print("consigliati:", api("modelli_consigliati")[0])
     # tutto automatico: Nostra decide da sola dove cercare e che progetto creare
     for q in ("Chi era Enrico Fermi?", "Quali sono le notizie di oggi sull'economia?", "Riassumi in una frase https://arxiv.org/abs/1706.03762"):

@@ -161,7 +161,7 @@ function compositore() {
   t.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer:fine)").matches) { e.preventDefault(); $("#comp").requestSubmit() } };
   $("#co").onchange = e => { comp.compito = e.target.value; compositore() }; $("#ce")?.addEventListener("change", e => comp.cerca = e.target.value); $("#dim")?.addEventListener("change", e => comp.dim = e.target.value); $("#sec")?.addEventListener("change", e => comp.secondi = +e.target.value);
   $("#ra")?.addEventListener("click", () => { comp.ragiona = comp.ragiona === true ? "auto" : true; compositore() }); $$("[data-x]").forEach(b => b.onclick = () => { comp.file.splice(b.dataset.x, 1); compositore() });
-  $("#al")?.addEventListener("click", () => scegliFile((tel || inRete() ? "" : "image/png,image/jpeg,image/webp,") + ".pdf,.docx,.pptx,.xlsx,.xls,.ods,.odt,.odp,.epub,.txt,.md,.csv,.html,.json", async f => { avviso("Carico " + f.name, 1500); comp.file.push({ id: await caricaFile(f), nome: f.name }); compositore() }));
+  $("#al")?.addEventListener("click", () => scegliFile((tel || inRete() ? "" : "image/png,image/jpeg,image/webp,video/mp4,video/webm,") + ".pdf,.docx,.pptx,.xlsx,.xls,.ods,.odt,.odp,.epub,.txt,.md,.csv,.html,.json", async f => { avviso("Carico " + f.name, 1500); comp.file.push({ id: await caricaFile(f), nome: f.name }); compositore() }));
   $("#comp").onsubmit = e => { e.preventDefault(); if (inCorso) return prova(() => uno("chat_ferma", { id: inCorso })); const x = t.value.trim(); if (x) { S.tent = 2; t.value = ""; alt(); invia(x) } };
 }
 const scegliFile = (tipi, f, molti) => { const i = document.createElement("input"); i.type = "file"; i.accept = tipi; i.multiple = !!molti; i.onchange = () => prova(async () => { for (const x of i.files) await f(x) }); i.click() };
@@ -178,12 +178,12 @@ async function ricevi(req, originale) {
   const t = $(".md", q), st = $(".lav", q), co = $("#corpo"); let salvati, testo = "", fonti, disegno, basso = true, modello = "", conv = req.id || req.chat, file; co.onscroll = () => { basso = co.scrollHeight - co.scrollTop - co.clientHeight < 90 }; const giu = () => { if (basso && n === S.lista) co.scrollTop = 1e9 }; giu();
   const ridis = () => { disegno ||= setTimeout(() => { disegno = 0; if (n === S.lista) { t.innerHTML = md(testo); giu() } }, testo.length > 20000 ? 500 : 90) };
   if (conv) { inCorso = conv; compositore() }
-  let fine;
+  let fine, tutti;
   try {
     await flusso(req, v => {
       if (v.chat) { conv = v.chat; modello = v.modello; if (n === S.lista) { S.conv = conv; inCorso = conv; compositore(); $("#tit").textContent = v.titolo } prova(aggiorna) }
       if (typeof v.testo === "string") { testo = v.testo; ridis() } if (v.d) { testo += v.d; ridis() } if (v.stato) st.textContent = v.stato[0].toUpperCase() + v.stato.slice(1);
-      if (v.progetto) { S.prog.unshift({ ...v.progetto, mio: 1, file: 0, documenti: 0, extra: "{}", istruzioni: "" }); if (n === S.lista) { S.pid = v.progetto.id; compositore() } avviso("Ho creato il progetto: " + v.progetto.nome) } if (v.fonti) fonti = v.fonti; if (v.file) file = v.file; if (v.avviso) avviso(v.avviso, 7000); if (v.salvati) { salvati = v.salvati; avviso("Salvati nel progetto: " + v.salvati.join(", ")) } if (v.fine) fine = v;
+      if (v.progetto) { S.prog.unshift({ ...v.progetto, mio: 1, file: 0, documenti: 0, extra: "{}", istruzioni: "" }); if (n === S.lista) { S.pid = v.progetto.id; compositore() } avviso("Ho creato il progetto: " + v.progetto.nome) } if (v.fonti) fonti = v.fonti; if (v.file) file = v.file; if (v.file_tutti) tutti = v.file_tutti; if (v.avviso) avviso(v.avviso, 7000); if (v.salvati) { salvati = v.salvati; avviso("Salvati nel progetto: " + v.salvati.join(", ")) } if (v.fine) fine = v;
     });
     if (!fine) throw new Error("collegamento interrotto");
   } catch (x) {
@@ -192,7 +192,7 @@ async function ricevi(req, originale) {
   }
   clearTimeout(disegno); if (n === S.lista || inCorso === conv) inCorso = null;
   if (n === S.lista) {
-    st.remove(); q.dataset.t = 0; const m = { id: 0, ruolo: "assistant", testo: testo || fine.errore || "", stato: fine.esito, modello, fonti: fonti && JSON.stringify(fonti), file: file && JSON.stringify([file]) }; q.outerHTML = messHtml(m); const u = e.lastElementChild; if (testo && fine.errore) $(".chi", u).insertAdjacentHTML("beforebegin", `<p class="er">${esc(fine.errore)}</p>`); riempiMedia(u); legaMess(e.lastElementChild.parentElement, [m]); compositore(); giu();
+    st.remove(); q.dataset.t = 0; const m = { id: 0, ruolo: "assistant", testo: testo || fine.errore || "", stato: fine.esito, modello, fonti: fonti && JSON.stringify(fonti), file: file && JSON.stringify(tutti || [file]) }; q.outerHTML = messHtml(m); const u = e.lastElementChild; if (testo && fine.errore) $(".chi", u).insertAdjacentHTML("beforebegin", `<p class="er">${esc(fine.errore)}</p>`); riempiMedia(u); legaMess(e.lastElementChild.parentElement, [m]); compositore(); giu();
     if (document.hidden && nat) nativo("notifica", { titolo: "Nostra ha finito", testo: (testo || "Lavoro completato").slice(0, 120) });
   }
   await prova(aggiorna);
@@ -320,7 +320,7 @@ async function configura() {
   }
   const v = c.modelli.filter(m => !m.installato), A = { testo: "testo e codice", immagine: "immagini", video: "video", "3d": "3D" };
   if (!c.modelli.length) throw new Error("Lo spazio libero o la memoria non bastano per i modelli consigliati"); if (!v.length) return avviso("I modelli migliori per questo dispositivo ci sono già");
-  finestra("Configurazione consigliata", `<p>I migliori per ${c.ram_gb} GB di RAM${c.video_gb ? ` e ${c.video_gb} GB di memoria video` : S.dove === "pc" ? ", senza scheda video con memoria propria" : ""}:</p><ul>${v.map(m => `<li>${esc(m.nome)} <span class="q">${A[m.tipo]}, ${GB(m.byte)}</span></li>`).join("")}</ul><p>In totale ${GB(v.reduce((a, m) => a + m.byte, 0))} da scaricare. Poi Nostra sceglie da sola quale usare per ogni richiesta.</p>${S.dove === "pc" && c.video_gb < 6 ? '<p class="q">Immagini, video e 3D girano bene solo con una scheda video da almeno 6 GB (NVIDIA, AMD o Intel): aggiungila e ripeti la configurazione. Nella pagina Modelli puoi comunque installare qualsiasi modello.</p>' : ""}`, [["Annulla"], ["Scarica e installa", async () => { for (const m of v) await uno("modello_installa", { id: m.id }); vai("modelli") }, "p"]]);
+  finestra("Configurazione consigliata", `<p>I migliori per ${c.ram_gb} GB di RAM${c.video_gb ? ` e ${c.video_gb} GB di memoria video` : S.dove === "pc" ? ", senza scheda video con memoria propria" : ""}:</p><ul>${v.map(m => `<li>${esc(m.nome)} <span class="q">${A[m.tipo]}, ${GB(m.byte)}${/non.commerc/i.test(m.licenza || "") ? " · licenza solo per uso non commerciale" : ""}</span></li>`).join("")}</ul><p>In totale ${GB(v.reduce((a, m) => a + m.byte, 0))} da scaricare. Poi Nostra sceglie da sola quale usare per ogni richiesta.</p>${S.dove === "pc" && c.video_gb < 6 ? '<p class="q">Immagini, video e 3D girano bene solo con una scheda video da almeno 6 GB (NVIDIA, AMD o Intel): aggiungila e ripeti la configurazione. Nella pagina Modelli puoi comunque installare qualsiasi modello.</p>' : ""}`, [["Annulla"], ["Scarica e installa", async () => { for (const m of v) await uno("modello_installa", { id: m.id }); vai("modelli") }, "p"]]);
 }
 async function vistaModelli() {
   testa("Modelli");

@@ -9,6 +9,10 @@ permissions:
 concurrency:
   group: nostra-${{ github.ref }}
   cancel-in-progress: true
+# Le macchine di prova non hanno scheda video: il motore con Vulkan si prova a parte.
+env:
+  NOSTRA_SENZA_VULKAN: "1"
+
 jobs:
   prove:
     runs-on: ubuntu-24.04
@@ -17,6 +21,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: python3 scripts/librerie.py && touch web/lib/pyodide/completo
       - run: pip install numpy playwright mido python-docx openpyxl python-pptx odfpy pypdf && (cd web/py && python3 prova_fisica.py)
+      - run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg
       - run: cargo test --workspace --exclude nostra-jni
       - run: cargo build --release -p nostra-server
       - run: python3 scripts/prova_reale.py target/release/Nostra
@@ -149,6 +154,11 @@ jobs:
           target/release/Nostra > avvio.log 2>&1 & sleep 6
           curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://127.0.0.1:47801/ | grep -E "^(200|401|403)$"
           ldd target/release/Nostra | grep -i "not found" && exit 1; objdump -T target/release/Nostra | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+      - name: Motore di testo con Vulkan (scheda video simulata), solo informativo
+        continue-on-error: true
+        run: |
+          pkill Nostra || true; sudo apt-get update -q && sudo apt-get install -yq libvulkan1 mesa-vulkan-drivers
+          env -u NOSTRA_SENZA_VULKAN NOSTRA_DIR="$RUNNER_TEMP/nv" PROVA_BREVE=1 timeout 1500 python3 scripts/prova_reale.py target/release/Nostra; ls "$RUNNER_TEMP/nv/motori/llama"/* | head -5
       - run: mkdir Nostra-Linux && cp target/release/Nostra linux/installa.sh linux/LEGGIMI.txt Nostra-Linux/ && chmod +x Nostra-Linux/Nostra && tar czf Nostra-Linux.tar.gz Nostra-Linux
       - uses: actions/upload-artifact@v4
         with: { name: linux, path: Nostra-Linux.tar.gz }

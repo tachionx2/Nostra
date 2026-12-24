@@ -100,12 +100,12 @@ pub(super) fn blocchi(t: &str, max: usize) -> Vec<String> {
     out
 }
 
-fn campo<'a>(t: &'a str, nome: &str) -> &'a str {
+pub(super) fn campo<'a>(t: &'a str, nome: &str) -> &'a str {
     t.lines().find_map(|l| { let l = l.trim().trim_start_matches(['*', '#', ' ']); let (k, v) = l.split_once(':')?; k.trim().trim_matches('*').eq_ignore_ascii_case(nome).then(|| v.trim().trim_matches('*').trim()) }).unwrap_or("")
 }
 
 /// Le righe "1. Titolo :: contenuto" di un piano.
-fn voci(t: &str) -> Vec<(String, String)> {
+pub(super) fn voci(t: &str) -> Vec<(String, String)> {
     let re = regex::Regex::new(r"(?i)^\s*(?:[-*]\s*)?(?:\*\*)?(?:capitolo|chapter|sezione|section|parte|part)?\s*\d{1,3}\s*[.):\-]\s*(.+)$").unwrap();
     t.lines().filter_map(|l| {
         let c = re.captures(l)?;
@@ -116,12 +116,12 @@ fn voci(t: &str) -> Vec<(String, String)> {
     }).collect()
 }
 
-struct Penna<'a> { mo: Motore, m: &'a Modello, v: &'a Arc<Vivo> }
+pub(super) struct Penna<'a> { pub(super) mo: Motore, pub(super) m: &'a Modello, pub(super) v: &'a Arc<Vivo> }
 
 impl Cervello {
     /// Una risposta del modello. Con `mostra` il testo scorre sullo schermo mentre viene scritto.
     /// Restituisce il testo e se è stato troncato dal limite di lunghezza.
-    async fn penna(&self, p: &Penna<'_>, sis: &str, utente: &str, max: u32, temp: f32, mostra: bool) -> Result<(String, bool)> {
+    pub(super) async fn penna(&self, p: &Penna<'_>, sis: &str, utente: &str, max: u32, temp: f32, mostra: bool) -> Result<(String, bool)> {
         let mut attese = [20u64, 60, 180, 600].into_iter();
         loop {
             let mut c = json!({"messages": [{"role": "system", "content": sis}, {"role": "user", "content": utente}], "stream": true, "temperature": temp, "max_tokens": max});
@@ -173,7 +173,7 @@ impl Cervello {
         }
     }
 
-    fn mostra(&self, v: &Arc<Vivo>, testa: &str) {
+    pub(super) fn mostra(&self, v: &Arc<Vivo>, testa: &str) {
         *v.testo.lock().unwrap() = testa.to_string();
         v.di(json!({"testo": testa}));
     }
@@ -198,27 +198,32 @@ impl Cervello {
             Some(o) => (s(&o, "id").to_string(), serde_json::from_str::<Value>(s(&o, "piano")).context("opera rovinata")?),
             None => {
                 let pagine = pagine_chieste(testo).max(10);
+                // La lingua si decide dalla richiesta, senza chiederla al modello: i modelli piccoli la sbagliano.
+                let voluta = crate::lingua::chiesta(testo).or_else(|| crate::lingua::rileva(testo));
                 let tot = pagine * PAROLE_PAGINA;
                 let n_cap = (tot / 3000).clamp(3, 60);
                 let per_cap = (tot / n_cap).max(SEZIONE);
                 v.di(json!({"stato": "preparo l'indice dell'opera"}));
                 let sis = "You plan long written works. Reply ONLY in the requested format, with no comments. Write titles and descriptions in the language the work must be written in (the language of the request, unless it asks for another one).".to_string();
-                let chiedi = format!("Request:\n{}\n{}{}\nPlan a work of about {pagine} pages in exactly {n_cap} chapters. Format:\nTITLE: <title of the work>\nLANGUAGE: <language of the work>\nSTYLE: <genre, tone, voice and tense or technical level, audience; 2-3 sentences>\nFACTS:\n- <what must stay consistent everywhere: characters with name, age and traits; places; terminology; notation; thesis. 6 to 12 lines>\nCHAPTERS:\n1. <chapter title> :: <what happens or what it explains, 1-2 sentences>\n2. ...",
+                let chiedi = format!("Request:\n{}\n{}{}\nPlan a work of about {pagine} pages in exactly {n_cap} chapters.{} Format:\nTITLE: <title of the work>\nLANGUAGE: <language of the work>\nSTYLE: <genre, tone, voice and tense or technical level, audience; 2-3 sentences>\nFACTS:\n- <what must stay consistent everywhere: characters with name, age and traits; places; terminology; notation; thesis. 6 to 12 lines>\nCHAPTERS:\n1. <chapter title> :: <what happens or what it explains, 1-2 sentences>\n2. ...",
                     testo.chars().take(3000).collect::<String>(),
                     if istruzioni.is_empty() { String::new() } else { format!("\nProject instructions:\n{}\n", istruzioni.chars().take(1500).collect::<String>()) },
-                    if materiale.is_empty() { String::new() } else { format!("\nSource material to use:\n{}\n", materiale.chars().take(6000).collect::<String>()) });
+                    if materiale.is_empty() { String::new() } else { format!("\nSource material to use:\n{}\n", materiale.chars().take(6000).collect::<String>()) },
+                    voluta.map(|l| format!(" The work must be written in {l}: write the title, the style, the facts and every chapter line in {l}.")).unwrap_or_default());
                 let mut cap = vec![];
                 let mut t = String::new();
                 for giro in 0..3 {
                     t = self.penna(&p, &sis, &chiedi, 2600, if giro == 0 { 0.5 } else { 0.8 }, false).await?.0;
                     cap = voci(t.split_once("CHAPTERS").map(|x| x.1).unwrap_or(&t));
-                    if cap.len() >= 3.min(n_cap) { break }
+                    // Un indice nella lingua sbagliata si rifà subito.
+                    let scritta = crate::lingua::rileva(&cap.iter().map(|c| format!("{}. {}.", c.0, c.1)).collect::<Vec<_>>().join(" "));
+                    if cap.len() >= 3.min(n_cap) && (giro == 2 || voluta.is_none() || scritta.is_none() || scritta == voluta) { break }
                 }
                 ensure!(cap.len() >= 2, "il modello non è riuscito a preparare l'indice: riprova o scegli un modello più capace");
                 cap.truncate(n_cap + 5);
                 let fatti: Vec<&str> = t.split_once("FACTS").map(|x| x.1).unwrap_or("").split("CHAPTERS").next().unwrap_or("").lines().map(|l| l.trim().trim_start_matches(':').trim()).filter(|l| l.starts_with(['-', '*', '•']) && l.len() > 3).take(14).collect();
                 let titolo = Some(campo(&t, "TITLE")).filter(|x| !x.is_empty()).map(|x| x.trim_matches(['"', '«', '»']).to_string()).unwrap_or_else(|| automatico::nome_progetto(testo));
-                let piano = json!({"tipo": "libro", "richiesta": testo.chars().take(3000).collect::<String>(), "titolo": titolo, "lingua": campo(&t, "LANGUAGE"), "stile": campo(&t, "STYLE"), "fatti": fatti.join("\n"),
+                let piano = json!({"tipo": "libro", "richiesta": testo.chars().take(3000).collect::<String>(), "titolo": titolo, "lingua": voluta.unwrap_or(campo(&t, "LANGUAGE")), "stile": campo(&t, "STYLE"), "fatti": fatti.join("\n"),
                     "narrativa": narrativa(testo), "per_capitolo": per_cap, "istruzioni": istruzioni.chars().take(1500).collect::<String>(), "materiale": materiale.chars().take(4000).collect::<String>(),
                     "capitoli": cap.iter().map(|(a, b)| json!({"titolo": a, "cosa": b})).collect::<Vec<_>>(), "riassunto": "", "coda": "", "fatti_n": 0, "riscritti": 0, "controlli": 0});
                 let id = casuale(8);
@@ -276,10 +281,12 @@ impl Cervello {
                     let mut t = pulisci(&t, st);
                     if troncato { t = frase_intera(&t); }
                     // Controlli senza modello: lunghezza e ripetizioni.
-                    let difetto = if parole(&t) < obiettivo * 2 / 5 { Some(format!("too short ({} words instead of about {obiettivo})", parole(&t))) } else if ripetitivo(&t) { Some("it repeated the same sentences".to_string()) } else { None };
+                    let scritta = crate::lingua::rileva(&t).filter(|x| *x != lingua && ["Italian", "English", "Spanish", "French", "German", "Portuguese", "Dutch", "Russian", "Chinese", "Japanese", "Arabic", "Korean", "Greek"].contains(&lingua.as_str()));
+                    let difetto = if let Some(x) = scritta { Some(format!("it was written in {x} instead of {lingua}: write every sentence in {lingua}")) } else if parole(&t) < obiettivo * 2 / 5 { Some(format!("too short ({} words instead of about {obiettivo})", parole(&t))) } else if ripetitivo(&t) { Some("it repeated the same sentences".to_string()) } else { None };
                     if scelto.is_empty() || difetto.is_none() { scelto = t.clone(); }
                     if let Some(d) = difetto { if giro < 2 { nota = d; piano["riscritti"] = json!(piano["riscritti"].as_u64().unwrap_or(0) + 1); continue } break }
-                    if giro == 2 { break }
+                    // Un modello molto piccolo non è un revisore affidabile: boccerebbe tutto. Per lui valgono i controlli senza modello.
+                    if giro == 2 || (p.m.remoto.is_none() && p.m.byte() < 3_500_000_000 && std::env::var_os("NOSTRA_REVISORE_SEMPRE").is_none()) { break }
                     // Controllo incrociato: un secondo passaggio rilegge il pezzo contro i fatti e il riassunto.
                     v.di(json!({"stato": format!("capitolo {} di {}, sezione {} di {}: controllo la coerenza", ic + 1, cap.len(), is + 1, sz.len())}));
                     piano["controlli"] = json!(piano["controlli"].as_u64().unwrap_or(0) + 1);
@@ -343,7 +350,7 @@ impl Cervello {
             None => {
                 v.di(json!({"stato": "leggo il testo da tradurre"}));
                 let lingua = self.penna(&p, "Reply with one language name in English and nothing else.", &format!("Into which language must the text be translated according to this request? If it does not say, reply English when the request is in another language, otherwise Italian.\n\nRequest: {}", richiesta.chars().take(400).collect::<String>()), 12, 0.0, false).await?.0;
-                let lingua: String = lingua.lines().next().unwrap_or("").chars().filter(|c| c.is_alphabetic() || *c == ' ').take(30).collect();
+                let lingua: String = crate::lingua::chiesta(richiesta).map(String::from).unwrap_or_else(|| lingua.lines().next().unwrap_or("").chars().filter(|c| c.is_alphabetic() || *c == ' ').take(30).collect());
                 ensure!(!lingua.trim().is_empty(), "non ho capito in che lingua tradurre: scrivilo nella richiesta");
                 let glossario = self.penna(&p, "You prepare glossaries for translators. Reply only with lines \"source term = translation\", at most 30 lines, no comments.", &format!("List the proper names and the recurring technical terms of this text with the translation into {lingua} that must be used everywhere (names of people and places usually stay unchanged).\n\nTEXT:\n{}", sorgente.chars().take(7000).collect::<String>()), 700, 0.0, false).await.map(|x| x.0).unwrap_or_default();
                 let glossario: String = glossario.lines().filter(|l| l.contains('=') && l.len() < 160).take(30).collect::<Vec<_>>().join("\n");
@@ -375,7 +382,7 @@ impl Cervello {
                 v.di(json!({"stato": format!("traduco il blocco {} di {}{}", i + 1, bl.len(), if giro > 0 { ": lo rifaccio dopo il controllo" } else { "" })}));
                 let (t, _) = self.penna(&p, &sis, &q, (b.len() as u32).max(600), if giro == 0 { 0.2 } else { 0.5 }, true).await?;
                 let t = pulisci(&t, "");
-                difetto = difetto_traduzione(b, &t);
+                difetto = difetto_traduzione(b, &t).or_else(|| crate::lingua::rileva(&t).filter(|x| *x != lingua && crate::lingua::rileva(b) == Some(*x)).map(|_| "rimasta nella lingua di partenza"));
                 if scelto.is_empty() || difetto.is_none() { scelto = t; }
                 if difetto.is_none() { break }
                 piano["riscritti"] = json!(piano["riscritti"].as_u64().unwrap_or(0) + 1);

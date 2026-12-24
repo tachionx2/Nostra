@@ -83,6 +83,17 @@ pub struct Catalogo {
     pub modelli: Vec<Modello>,
 }
 
+/// Su Linux, se il sistema ha Vulkan, si preferisce il motore che usa la scheda video.
+fn vulkan() -> bool {
+    cfg!(all(target_os = "linux", not(target_os = "android"))) && std::env::var_os("NOSTRA_SENZA_VULKAN").is_none()
+        && ["/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib", "/lib/x86_64-linux-gnu", "/lib64"].iter().any(|d| Path::new(d).join("libvulkan.so.1").exists())
+}
+/// Il file del motore adatto a questo sistema: prima la variante con la scheda video, poi quella di base.
+pub fn file_sistema(c: &MotoreCat) -> Option<&FileCat> {
+    if vulkan() { if let Some(f) = c.file.get("linux-x64-vulkan") { return Some(f) } }
+    c.file.get(SISTEMA)
+}
+
 pub const SISTEMA: &str = if cfg!(windows) {
     "windows-x64"
 } else if cfg!(target_os = "android") {
@@ -244,13 +255,15 @@ impl Motori {
                 return Some(f.clone());
             }
         }
+        // Per le prove: un motore di immagini e video sostitutivo.
+        if m == "sd" { if let Some(f) = std::env::var_os("NOSTRA_SD") { return Some(f.into()) } }
         let v = self.versioni(m);
         let nome = format!("{}{}", programma(m), std::env::consts::EXE_SUFFIX);
         trova(&self.dir_motore(m).join(v.first()?), &nome)
     }
 
     pub async fn installa_motore(&self, m: &str, cat: &MotoreCat, s: &Scarico) -> Result<()> {
-        let f = cat.file.get(SISTEMA).ok_or_else(|| anyhow!("il motore {m} non è disponibile per questo sistema"))?;
+        let f = file_sistema(cat).ok_or_else(|| anyhow!("il motore {m} non è disponibile per questo sistema"))?;
         ensure!(nome_sicuro(&f.nome) && nome_sicuro(&cat.versione), "nome non valido");
         let base = self.dir_motore(m);
         let arch = base.join(&f.nome);
@@ -296,7 +309,7 @@ impl Motori {
     /// Cerca su GitHub la versione più recente adatta a questo sistema.
     pub async fn ultima(&self, m: &str, cat: &Catalogo) -> Result<MotoreCat> {
         let repo = repo_motore(m).ok_or_else(|| anyhow!("motore sconosciuto"))?;
-        let noto = cat.motori.get(m).and_then(|c| c.file.get(SISTEMA)).ok_or_else(|| anyhow!("motore non disponibile per questo sistema"))?;
+        let noto = cat.motori.get(m).and_then(file_sistema).ok_or_else(|| anyhow!("motore non disponibile per questo sistema"))?;
         let r: Value = self.http.get(format!("https://api.github.com/repos/{repo}/releases?per_page=20")).send().await?.error_for_status()?.json().await?;
         for rel in r.as_array().into_iter().flatten() {
             for a in rel["assets"].as_array().into_iter().flatten() {
