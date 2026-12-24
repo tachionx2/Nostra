@@ -33,15 +33,15 @@ MODELLI = [
      "Ragionamento e uso generale, per schede video da 16 GB", 24, 32768, "Apache 2.0"),
     ("mistral-small-24b", "Mistral Small 24B", ["unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF"], r"Mistral-Small-3\.2-24B-Instruct-2506-Q4_K_M\.gguf",
      "Generale e multilingue, per schede video da 16-24 GB", 32, 32768, "Apache 2.0"),
-    ("qwen-27b", "Qwen 27B", ["unsloth/Qwen3.8-27B-GGUF", "unsloth/Qwen3.6-27B-GGUF"], r"Qwen3\.\d-27B-Q4_K_M\.gguf",
+    ("qwen-27b", "Qwen 27B", ["unsloth/Qwen3.8-27B-GGUF", "unsloth/Qwen3.6-27B-GGUF"], r"Qwen3\.\d-27B-(UD-)?Q4_K_M\.gguf",
      "Tra i migliori per schede video da 24 GB", 32, 32768, "Apache 2.0"),
-    ("gemma-27b", "Gemma 27B", ["unsloth/gemma-4-26B-A4B-it-GGUF", "unsloth/gemma-4-27b-it-GGUF", "unsloth/gemma-3-27b-it-GGUF"], r"gemma-\d-2[67][bB].*it-Q4_K_M\.gguf",
+    ("gemma-27b", "Gemma 27B", ["unsloth/gemma-4-26B-A4B-it-GGUF", "unsloth/gemma-4-27b-it-GGUF", "unsloth/gemma-3-27b-it-GGUF"], r"gemma-\d-2[67][bB].*it-(UD-)?Q4_K_M\.gguf",
      "Generale e multilingue, per schede video da 24 GB", 32, 32768, "Gemma (Google)"),
     ("qwen2.5-coder-14b", "Qwen2.5 Coder 14B", "unsloth/Qwen2.5-Coder-14B-Instruct-GGUF", r"Qwen2\.5-Coder-14B-Instruct-Q4_K_M\.gguf",
      "Programmazione, per schede video da 12 GB", 16, 32768, "Apache 2.0"),
     ("qwen2.5-coder-32b", "Qwen2.5 Coder 32B", "unsloth/Qwen2.5-Coder-32B-Instruct-GGUF", r"Qwen2\.5-Coder-32B-Instruct-Q4_K_M\.gguf",
      "Programmazione di alto livello, per schede video da 24 GB", 32, 32768, "Apache 2.0"),
-    ("gpt-oss-120b", "GPT-OSS 120B", "unsloth/gpt-oss-120b-GGUF", r"gpt-oss-120b-Q4_K_M\.gguf",
+    ("gpt-oss-120b", "GPT-OSS 120B", "unsloth/gpt-oss-120b-GGUF", r"(Q4_K_M/)?gpt-oss-120b-Q4_K_M.*\.gguf",
      "Per stazioni di lavoro: 80 GB tra schede video e RAM", 96, 32768, "Apache 2.0"),
 ]
 ADATTO = {
