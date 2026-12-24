@@ -1,42 +1,42 @@
 {
   "motori": {
     "llama": {
-      "versione": "b13646",
+      "versione": "b13687",
       "file": {
         "windows-x64": {
-          "nome": "llama-b13646-bin-win-vulkan-x64.zip",
-          "byte": 31158685,
-          "sha256": "f4772ce61fcce3045f6808fb7e73ef8cd07355d2f1f4f65f27f10a52d3b16913",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13646/llama-b13646-bin-win-vulkan-x64.zip"
+          "nome": "llama-b13687-bin-win-vulkan-x64.zip",
+          "byte": 31166723,
+          "sha256": "1e8974812280cc88e74b45f915d25539bf34714f842bf0fd755d52911b4c20ea",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13687/llama-b13687-bin-win-vulkan-x64.zip"
         },
         "linux-x64": {
-          "nome": "llama-b13646-bin-ubuntu-x64.tar.gz",
-          "byte": 24814510,
-          "sha256": "4cee7443154a78480f0ffab06b583cd0cdcd62677d9ab16bade41e4936dd7d1f",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13646/llama-b13646-bin-ubuntu-x64.tar.gz"
+          "nome": "llama-b13687-bin-ubuntu-x64.tar.gz",
+          "byte": 24819561,
+          "sha256": "bfae251518d7ac97e16a2c5abc24875890176c5af345fe25701f31cf1cc3677e",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13687/llama-b13687-bin-ubuntu-x64.tar.gz"
         },
         "android-arm64": {
-          "nome": "llama-b13646-bin-android-arm64.tar.gz",
-          "byte": 88959725,
-          "sha256": "cde23cc3e0bdeaf0f4eb9454543bfda4da49c023b62cd1d8a8c91665170de145",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13646/llama-b13646-bin-android-arm64.tar.gz"
+          "nome": "llama-b13687-bin-android-arm64.tar.gz",
+          "byte": 88995807,
+          "sha256": "444570bd77a4e816a1ec28beba697640fb734a0d3ec77c456bb9c129c37e8ca0",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13687/llama-b13687-bin-android-arm64.tar.gz"
         }
       }
     },
     "sd": {
-      "versione": "master-1288-addada6",
+      "versione": "master-1300-43c763e",
       "file": {
         "windows-x64": {
-          "nome": "sd-master-addada6-bin-win-vulkan-x64.zip",
-          "byte": 32826391,
-          "sha256": "0dcd9653125f842912ee925caa1b2f483f1494934fcc5aff9709dcedc55032a0",
-          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1288-addada6/sd-master-addada6-bin-win-vulkan-x64.zip"
+          "nome": "sd-master-43c763e-bin-win-vulkan-x64.zip",
+          "byte": 32961382,
+          "sha256": "cf6b9b5a947d8f718fa1a1473ebadcc82658d300082cb5eceb071ca72f06d3a5",
+          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-win-vulkan-x64.zip"
         },
         "linux-x64": {
-          "nome": "sd-master-addada6-bin-Linux-Ubuntu-24.04-x86_64.zip",
-          "byte": 35515699,
-          "sha256": "919569945b991605dd33465ed0fad4223017cf2f2eed53d2ee2895b97a9981cd",
-          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1288-addada6/sd-master-addada6-bin-Linux-Ubuntu-24.04-x86_64.zip"
+          "nome": "sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip",
+          "byte": 35524816,
+          "sha256": "563bd9f8a4ee190fb132ae9b3db35e2690203b95af89be33671d952cdd7ac60e",
+          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip"
         }
       }
     },
@@ -235,6 +235,141 @@
       ]
     },
     {
+      "id": "qwen3-14b",
+      "tipo": "testo",
+      "nome": "Qwen3 14B",
+      "descrizione": "Generale, per schede video da 12 GB",
+      "ram_gb": 16,
+      "contesto": 32768,
+      "licenza": "Apache 2.0",
+      "file": [
+        {
+          "nome": "Qwen3-14B-Q4_K_M.gguf",
+          "byte": 9001753984,
+          "sha256": "5eaa0870bd81ed3b58a630a271234cfa604e43ffb3a19cd68e54a80dd9d52a66",
+          "url": "https://huggingface.co/unsloth/Qwen3-14B-GGUF/resolve/a04a82c4739b3ef5fa6da7d10261db2c67dd1985/Qwen3-14B-Q4_K_M.gguf"
+        }
+      ],
+      "adatto_a": [
+        "chat",
+        "traduzione",
+        "ricerca"
+      ]
+    },
+    {
+      "id": "gemma-12b",
+      "tipo": "testo",
+      "nome": "Gemma 12B",
+      "descrizione": "Generale e multilingue, per schede video da 12 GB",
+      "ram_gb": 16,
+      "contesto": 32768,
+      "licenza": "Gemma (Google)",
+      "file": [
+        {
+          "nome": "gemma-4-12b-it-Q4_K_M.gguf",
+          "byte": 7121861440,
+          "sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+          "url": "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/fc034cfff751157913579611efad8462ac1be606/gemma-4-12b-it-Q4_K_M.gguf"
+        }
+      ],
+      "adatto_a": [
+        "chat",
+        "traduzione",
+        "ricerca"
+      ]
+    },
+    {
+      "id": "gpt-oss-20b",
+      "tipo": "testo",
+      "nome": "GPT-OSS 20B",
+      "descrizione": "Ragionamento e uso generale, per schede video da 16 GB",
+      "ram_gb": 24,
+      "contesto": 32768,
+      "licenza": "Apache 2.0",
+      "file": [
+        {
+          "nome": "gpt-oss-20b-Q4_K_M.gguf",
+          "byte": 11624759488,
+          "sha256": "c27536640e410032865dc68781d80a08b98f8db5e93575919af8ccc0568aeb4f",
+          "url": "https://huggingface.co/unsloth/gpt-oss-20b-GGUF/resolve/d449b42d93e1c2c7bda5312f5c25c8fb91dfa9b4/gpt-oss-20b-Q4_K_M.gguf"
+        }
+      ],
+      "adatto_a": [
+        "chat",
+        "traduzione",
+        "ricerca",
+        "codice",
+        "cad",
+        "giochi"
+      ]
+    },
+    {
+      "id": "mistral-small-24b",
+      "tipo": "testo",
+      "nome": "Mistral Small 24B",
+      "descrizione": "Generale e multilingue, per schede video da 16-24 GB",
+      "ram_gb": 32,
+      "contesto": 32768,
+      "licenza": "Apache 2.0",
+      "file": [
+        {
+          "nome": "Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf",
+          "byte": 14333922848,
+          "sha256": "a3cc56310807ed0d145eaf9f018ccda9ae7ad8edb41ec870aa2454b0d4700b3c",
+          "url": "https://huggingface.co/unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF/resolve/b750ec2299225e492f1bd27cab88a0a595fa848f/Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf"
+        }
+      ],
+      "adatto_a": [
+        "chat",
+        "traduzione",
+        "ricerca"
+      ]
+    },
+    {
+      "id": "qwen2.5-coder-14b",
+      "tipo": "testo",
+      "nome": "Qwen2.5 Coder 14B",
+      "descrizione": "Programmazione, per schede video da 12 GB",
+      "ram_gb": 16,
+      "contesto": 32768,
+      "licenza": "Apache 2.0",
+      "file": [
+        {
+          "nome": "Qwen2.5-Coder-14B-Instruct-Q4_K_M.gguf",
+          "byte": 8988110240,
+          "sha256": "13dec282d3ac9a87896248d5f69187102fad7c56315c553d2fab5403121702fe",
+          "url": "https://huggingface.co/unsloth/Qwen2.5-Coder-14B-Instruct-GGUF/resolve/388f3f20271ef903bb2dbe7d8236158903e7edb3/Qwen2.5-Coder-14B-Instruct-Q4_K_M.gguf"
+        }
+      ],
+      "adatto_a": [
+        "codice",
+        "giochi",
+        "cad"
+      ]
+    },
+    {
+      "id": "qwen2.5-coder-32b",
+      "tipo": "testo",
+      "nome": "Qwen2.5 Coder 32B",
+      "descrizione": "Programmazione di alto livello, per schede video da 24 GB",
+      "ram_gb": 32,
+      "contesto": 32768,
+      "licenza": "Apache 2.0",
+      "file": [
+        {
+          "nome": "Qwen2.5-Coder-32B-Instruct-Q4_K_M.gguf",
+          "byte": 19851335840,
+          "sha256": "77691d25d120a4708c4b301784e3527d2738024b1cddb7ccc08b8bfdc018aaa3",
+          "url": "https://huggingface.co/unsloth/Qwen2.5-Coder-32B-Instruct-GGUF/resolve/638ed91307012a4234ffbec397be520624b4f8f3/Qwen2.5-Coder-32B-Instruct-Q4_K_M.gguf"
+        }
+      ],
+      "adatto_a": [
+        "codice",
+        "giochi",
+        "cad"
+      ]
+    },
+    {
       "id": "flux2-klein-4b",
       "tipo": "immagine",
       "nome": "FLUX.2 klein 4B",
@@ -354,6 +489,218 @@
           "byte": 1409400960,
           "sha256": "e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156",
           "url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/5df3a4a3ed0628002308022198249dbbbd045d09/split_files/vae/wan2.2_vae.safetensors"
+        }
+      ],
+      "adatto_a": [
+        "video"
+      ]
+    },
+    {
+      "id": "flux2-klein-9b",
+      "tipo": "immagine",
+      "nome": "FLUX.2 klein 9B",
+      "descrizione": "Crea e modifica immagini con più dettaglio; scheda video da 16 GB",
+      "ram_gb": 32,
+      "licenza": "FLUX Non-Commercial (solo uso non commerciale)",
+      "argomenti": [
+        "--cfg-scale",
+        "1.0",
+        "--steps",
+        "4"
+      ],
+      "riferimenti": true,
+      "file": [
+        {
+          "nome": "flux-2-klein-9b-Q8_0.gguf",
+          "opzione": "--diffusion-model",
+          "byte": 9978284192,
+          "sha256": "67ca777c7aa2d6a0d63d4a7564f823c63af88e9688643df727e1867789062982",
+          "url": "https://huggingface.co/leejet/FLUX.2-klein-9B-GGUF/resolve/cc588497a95ffc2937ebbd6b9b3916a11ada6e5b/flux-2-klein-9b-Q8_0.gguf"
+        },
+        {
+          "nome": "Qwen3-8B-Q4_K_M.gguf",
+          "opzione": "--llm",
+          "byte": 5027784512,
+          "sha256": "120307ba529eb2439d6c430d94104dabd578497bc7bfe7e322b5d9933b449bd4",
+          "url": "https://huggingface.co/unsloth/Qwen3-8B-GGUF/resolve/a6adef130ffb23ddaf1a62fec9dced968c9bc482/Qwen3-8B-Q4_K_M.gguf"
+        },
+        {
+          "nome": "flux2-vae.safetensors",
+          "opzione": "--vae",
+          "byte": 336211292,
+          "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+          "url": "https://huggingface.co/Comfy-Org/flux2-klein-4B/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/vae/flux2-vae.safetensors"
+        }
+      ],
+      "adatto_a": [
+        "immagine",
+        "modifica"
+      ]
+    },
+    {
+      "id": "qwen-image-edit",
+      "tipo": "immagine",
+      "nome": "Qwen Image Edit 2511",
+      "descrizione": "Modifica immagini seguendo le istruzioni, anche con testo scritto; scheda video da 16 GB",
+      "ram_gb": 32,
+      "licenza": "Apache 2.0",
+      "argomenti": [
+        "--cfg-scale",
+        "2.5",
+        "--sampling-method",
+        "euler",
+        "--flow-shift",
+        "3",
+        "--model-args",
+        "qwen_image_zero_cond_t=true"
+      ],
+      "riferimenti": true,
+      "file": [
+        {
+          "nome": "qwen-image-edit-2511-Q4_K_M.gguf",
+          "opzione": "--diffusion-model",
+          "byte": 12842830432,
+          "sha256": "07951f61941a81e236cbd4a9b6f250d49626b3ba518f260135bf2e01a87cf1c8",
+          "url": "https://huggingface.co/unsloth/Qwen-Image-Edit-2511-GGUF/resolve/52838251db242ddd8e8d0118de36c71006d7c397/qwen-image-edit-2511-Q4_K_M.gguf"
+        },
+        {
+          "nome": "qwen_2.5_vl_7b_fp8_scaled.safetensors",
+          "opzione": "--llm",
+          "byte": 9384670680,
+          "sha256": "cb5636d852a0ea6a9075ab1bef496c0db7aef13c02350571e388aea959c5c0b4",
+          "url": "https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/1f12b17be14c89b026c51a91d67c32f84bb047bc/split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors"
+        },
+        {
+          "nome": "qwen_image_vae.safetensors",
+          "opzione": "--vae",
+          "byte": 253806246,
+          "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f",
+          "url": "https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/1f12b17be14c89b026c51a91d67c32f84bb047bc/split_files/vae/qwen_image_vae.safetensors"
+        }
+      ],
+      "adatto_a": [
+        "immagine",
+        "modifica"
+      ]
+    },
+    {
+      "id": "wan2.2-i2v-14b",
+      "tipo": "video",
+      "nome": "Wan 2.2 I2V 14B",
+      "descrizione": "Video da un'immagine, anche con primo e ultimo fotogramma; scheda video da 12-16 GB e 32 GB di RAM",
+      "ram_gb": 32,
+      "licenza": "Apache 2.0",
+      "argomenti": [
+        "-M",
+        "vid_gen",
+        "--cfg-scale",
+        "3.5",
+        "--sampling-method",
+        "euler",
+        "--steps",
+        "10",
+        "--high-noise-cfg-scale",
+        "3.5",
+        "--high-noise-sampling-method",
+        "euler",
+        "--high-noise-steps",
+        "8",
+        "--flow-shift",
+        "3.0"
+      ],
+      "riferimenti": true,
+      "file": [
+        {
+          "nome": "Wan2.2-I2V-A14B-LowNoise-Q4_K_M.gguf",
+          "opzione": "--diffusion-model",
+          "byte": 9651728896,
+          "sha256": "e2f98d834af009d035c6b0918268f2eba0aa8a63025ce942277e2384d40b0866",
+          "url": "https://huggingface.co/QuantStack/Wan2.2-I2V-A14B-GGUF/resolve/6c6717459277b9cd1f72579d78a0fd62a79e57dc/LowNoise/Wan2.2-I2V-A14B-LowNoise-Q4_K_M.gguf"
+        },
+        {
+          "nome": "Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf",
+          "opzione": "--high-noise-diffusion-model",
+          "byte": 9651728896,
+          "sha256": "836250abfaa3411694e2c9cf3a0cc18265329d5156d81aa116d5366b0f8f02e7",
+          "url": "https://huggingface.co/QuantStack/Wan2.2-I2V-A14B-GGUF/resolve/6c6717459277b9cd1f72579d78a0fd62a79e57dc/HighNoise/Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf"
+        },
+        {
+          "nome": "umt5-xxl-encoder-Q4_K_M.gguf",
+          "opzione": "--t5xxl",
+          "byte": 3655145312,
+          "sha256": "17cf97a5bbbc60a646d6105b832b6f657ce904a8a1ad970e4b59df0c67584a40",
+          "url": "https://huggingface.co/city96/umt5-xxl-encoder-gguf/resolve/b535255bee98c2b0a59ea7c0ae2dcd0c6657b3b7/umt5-xxl-encoder-Q4_K_M.gguf"
+        },
+        {
+          "nome": "wan_2.1_vae.safetensors",
+          "opzione": "--vae",
+          "byte": 253815318,
+          "sha256": "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b",
+          "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/ddc3310a3aea914622253a6ef0f14b114ef62f3d/split_files/vae/wan_2.1_vae.safetensors"
+        }
+      ],
+      "adatto_a": [
+        "video"
+      ],
+      "extra": [
+        "fine",
+        "da-immagine"
+      ]
+    },
+    {
+      "id": "wan2.2-t2v-14b",
+      "tipo": "video",
+      "nome": "Wan 2.2 T2V 14B",
+      "descrizione": "Video da testo di qualità più alta; scheda video da 12-16 GB e 32 GB di RAM",
+      "ram_gb": 32,
+      "licenza": "Apache 2.0",
+      "argomenti": [
+        "-M",
+        "vid_gen",
+        "--cfg-scale",
+        "3.5",
+        "--sampling-method",
+        "euler",
+        "--steps",
+        "10",
+        "--high-noise-cfg-scale",
+        "3.5",
+        "--high-noise-sampling-method",
+        "euler",
+        "--high-noise-steps",
+        "8",
+        "--flow-shift",
+        "3.0"
+      ],
+      "riferimenti": false,
+      "file": [
+        {
+          "nome": "Wan2.2-T2V-A14B-LowNoise-Q4_K_M.gguf",
+          "opzione": "--diffusion-model",
+          "byte": 9650090496,
+          "sha256": "091a5bae02e14aa016bc9b10a7892efda4c629346b81c5dcebbe30ea2ac8923a",
+          "url": "https://huggingface.co/QuantStack/Wan2.2-T2V-A14B-GGUF/resolve/73eafba53a1a8f29254e4c77f92e74ea27d7cd6f/LowNoise/Wan2.2-T2V-A14B-LowNoise-Q4_K_M.gguf"
+        },
+        {
+          "nome": "Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf",
+          "opzione": "--high-noise-diffusion-model",
+          "byte": 9650090496,
+          "sha256": "e0c490c6e316fd91ff52034e4ca66b825717e33ff11624585c0ccfcb5d410c59",
+          "url": "https://huggingface.co/QuantStack/Wan2.2-T2V-A14B-GGUF/resolve/73eafba53a1a8f29254e4c77f92e74ea27d7cd6f/HighNoise/Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf"
+        },
+        {
+          "nome": "umt5-xxl-encoder-Q4_K_M.gguf",
+          "opzione": "--t5xxl",
+          "byte": 3655145312,
+          "sha256": "17cf97a5bbbc60a646d6105b832b6f657ce904a8a1ad970e4b59df0c67584a40",
+          "url": "https://huggingface.co/city96/umt5-xxl-encoder-gguf/resolve/b535255bee98c2b0a59ea7c0ae2dcd0c6657b3b7/umt5-xxl-encoder-Q4_K_M.gguf"
+        },
+        {
+          "nome": "wan_2.1_vae.safetensors",
+          "opzione": "--vae",
+          "byte": 253815318,
+          "sha256": "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b",
+          "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/ddc3310a3aea914622253a6ef0f14b114ef62f3d/split_files/vae/wan_2.1_vae.safetensors"
         }
       ],
       "adatto_a": [
