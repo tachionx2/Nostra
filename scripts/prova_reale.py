@@ -48,6 +48,10 @@ try:
     assert len(doc.split()) > 1200 and doc.count("\n## ") >= 3, "opera troppo corta o senza capitoli"
     it, es = sum(doc.count(x) for x in (" delle ", " che ", " è ", " sono ", " gli ")), sum(doc.count(x) for x in (" los ", " las ", " y ", " está ", " el "))
     print("lingua: parole italiane", it, "spagnole", es); assert it > es * 3, "il manuale non è in italiano"
+    # sintesi per trasferire un progetto, scritta da un modello vero
+    pr = api("progetti")[0]["progetti"]; v = api("sintesi", tipo="progetto", id=pr[-1]["id"]); idf = next(x["file"] for x in v if "file" in x)
+    doc = b"".join(base64.b64decode(x["b"]) for x in api("file_leggi", id=idf) if "b" in x).decode(); print("SINTESI", len(doc.split()), "parole,", doc.count("\n## "), "sezioni |", doc[:500].replace("\n", " "))
+    assert doc.startswith("# Sintesi per il trasferimento") and doc.count("\n## ") >= 3 and len(doc.split()) > 60, "sintesi incompleta"
     print("consigliati:", api("modelli_consigliati")[0])
     # tutto automatico: Nostra decide da sola dove cercare e che progetto creare
     for q in ("Chi era Enrico Fermi?", "Quali sono le notizie di oggi sull'economia?", "Riassumi in una frase https://arxiv.org/abs/1706.03762"):

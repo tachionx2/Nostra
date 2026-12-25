@@ -360,3 +360,74 @@ async fn film_e_montaggio() {
     let d = durata(&salva(v.iter().find_map(|x| x["file"].as_str()).unwrap().to_string(), "unito.mp4").await);
     assert!(d.contains("h264,1280,720") && d.split_whitespace().last().unwrap().parse::<f64>().unwrap() > 3.9, "{d}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ordine_e_trasferimento() {
+    let b = banco();
+    let c = &b.c;
+    let chi = c.proprietario().unwrap();
+    let e = |r: Value| { let (c, chi) = (c.clone(), chi.clone()); async move { match c.esegui(&chi, r).await { Ok(x) => tutto(x).await, Err(e) => vec![json!({"errore": e.to_string()})] } } };
+    let leggi = |id: String| { let e = &e; async move { let v = e(json!({"op": "file_leggi", "id": id})).await; let mut d = vec![]; for x in &v { if let Some(b) = x["b"].as_str() { d.extend(nostra_core::codice::da_b64(b).unwrap()) } } String::from_utf8(d).unwrap() } };
+    let elenco = |q: &'static str, campo: &'static str| { let e = &e; async move { e(json!({"op": q})).await[0][campo].as_array().unwrap().iter().map(|x| x["id"].as_str().unwrap().to_string()).collect::<Vec<_>>() } };
+    let p = e(json!({"op": "progetto_salva", "nome": "Garanzie", "istruzioni": "Rispondi sempre con il numero di mesi."})).await[0]["id"].as_str().unwrap().to_string();
+    e(json!({"op": "documento_aggiungi", "progetto": p, "nome": "Regole", "testo": "La garanzia dura 24 mesi dalla consegna."})).await;
+    let c1 = e(json!({"op": "chat_invia", "progetto": p, "testo": "Quanto dura la garanzia?", "cerca": "no"})).await[0]["chat"].as_str().unwrap().to_string();
+    let c2 = e(json!({"op": "chat_invia", "testo": "Ciao, come stai?", "cerca": "no"})).await[0]["chat"].as_str().unwrap().to_string();
+
+    // esportazione completa: ogni parola, senza modello
+    let x = &e(json!({"op": "chat_esporta", "id": c1})).await[0];
+    assert!(x["testo"].as_str().unwrap().contains("## Richiesta\n\nQuanto dura la garanzia?") && x["testo"].as_str().unwrap().contains("## Risposta"), "{x}");
+    let x = e(json!({"op": "progetto_esporta", "id": p})).await[0]["testo"].as_str().unwrap().to_string();
+    assert!(x.starts_with("# Progetto: Garanzie") && x.contains("Rispondi sempre con il numero di mesi.") && x.contains("### Regole\n\nLa garanzia dura 24 mesi dalla consegna.") && x.contains("#### Richiesta\n\nQuanto dura la garanzia?"), "{x}");
+
+    // sintesi per il trasferimento: una nuova chat con il documento pronto
+    let v = e(json!({"op": "sintesi", "tipo": "progetto", "id": p})).await;
+    assert_eq!(v.last().unwrap()["esito"], "ok", "{}", v.last().unwrap());
+    assert!(testo(&v).contains("Ecco la sintesi di **Garanzie**"), "{}", testo(&v));
+    let d = leggi(v.iter().find_map(|x| x["file"].as_str()).unwrap().to_string()).await;
+    assert!(d.starts_with("# Sintesi per il trasferimento: Garanzie") && d.contains("## Istruzioni del progetto (testo originale)\n\nRispondi sempre con il numero di mesi.") && d.contains("- Regole") && d.contains("## Prossimi passi"), "{d}");
+    e(json!({"op": "chat_elimina", "id": v[0]["chat"], "definitivo": true})).await;
+    // una chat lunga viene letta a pezzi
+    for i in 0..6 { e(json!({"op": "chat_invia", "chat": c2, "testo": format!("Messaggio numero {i}. {}", "Parole di riempimento per allungare la chat. ".repeat(60)), "cerca": "no"})).await; }
+    let v = e(json!({"op": "sintesi", "tipo": "chat", "id": c2})).await;
+    let d = leggi(v.iter().find_map(|x| x["file"].as_str()).unwrap().to_string()).await;
+    assert!(v.iter().any(|x| x["stato"].as_str().is_some_and(|s| s.starts_with("leggo la parte 2 di"))) && (2..=9).any(|n| d.contains(&format!("Appunti letti: {n}."))), "{d}");
+    e(json!({"op": "chat_elimina", "id": v[0]["chat"], "definitivo": true})).await;
+
+    // spostare, archiviare, cestinare, ripristinare
+    assert!(e(json!({"op": "chat_sposta", "id": c2, "progetto": p})).await[0].get("errore").is_none());
+    assert_eq!(e(json!({"op": "chat_leggi", "id": c2})).await[0]["chat"]["progetto"], p.as_str());
+    assert!(e(json!({"op": "chat_sposta", "id": c2, "progetto": "inesistente"})).await[0]["errore"].is_string());
+    e(json!({"op": "chat_sposta", "id": c2, "progetto": ""})).await;
+    e(json!({"op": "chat_archivia", "id": c2})).await;
+    assert!(!elenco("chat_elenco", "chat").await.contains(&c2));
+    let r = &e(json!({"op": "riposti"})).await[0];
+    assert_eq!((r["chat"][0]["id"].as_str(), r["chat"][0]["stato"].as_str()), (Some(c2.as_str()), Some("archivio")));
+    e(json!({"op": "chat_archivia", "id": c2, "attivo": false})).await;
+    assert!(elenco("chat_elenco", "chat").await.contains(&c2));
+    // il cestino: la chat sparisce dagli elenchi e dalla ricerca, ma si può riprendere
+    e(json!({"op": "chat_elimina", "id": c2})).await;
+    assert!(!elenco("chat_elenco", "chat").await.contains(&c2));
+    assert!(e(json!({"op": "cerca", "testo": "come stai"})).await[0]["risultati"].as_array().unwrap().is_empty());
+    assert_eq!(e(json!({"op": "riposti"})).await[0]["chat"][0]["stato"], "cestino");
+    e(json!({"op": "ripristina", "tipo": "chat", "id": c2})).await;
+    assert!(elenco("chat_elenco", "chat").await.contains(&c2) && e(json!({"op": "chat_leggi", "id": c2})).await[0]["messaggi"].as_array().unwrap().len() >= 14);
+    // un progetto nel cestino porta con sé le sue chat; ripristinato, torna tutto
+    e(json!({"op": "progetto_elimina", "id": p})).await;
+    assert!(elenco("progetti", "progetti").await.is_empty() && !elenco("chat_elenco", "chat").await.contains(&c1));
+    e(json!({"op": "ripristina", "tipo": "progetto", "id": p})).await;
+    assert_eq!(elenco("progetti", "progetti").await, [p.clone()]);
+    assert!(elenco("chat_elenco", "chat").await.contains(&c1) && e(json!({"op": "documenti", "progetto": p})).await[0]["documenti"].as_array().unwrap().len() == 1);
+    // archiviare un progetto lo toglie di mezzo senza perdere nulla
+    e(json!({"op": "progetto_archivia", "id": p})).await;
+    assert!(elenco("progetti", "progetti").await.is_empty());
+    assert_eq!(e(json!({"op": "riposti"})).await[0]["progetti"][0]["stato"], "archivio");
+    e(json!({"op": "progetto_archivia", "id": p, "attivo": false})).await;
+    // svuotare il cestino elimina davvero, e solo ciò che è nel cestino
+    e(json!({"op": "chat_elimina", "id": c2})).await;
+    e(json!({"op": "cestino_svuota"})).await;
+    assert!(e(json!({"op": "chat_leggi", "id": c2})).await[0]["errore"].is_string());
+    assert!(e(json!({"op": "chat_leggi", "id": c1})).await[0]["errore"].is_null() && elenco("progetti", "progetti").await == [p.clone()]);
+    e(json!({"op": "progetto_elimina", "id": p, "definitivo": true})).await;
+    assert!(e(json!({"op": "chat_leggi", "id": c1})).await[0]["errore"].is_string() && e(json!({"op": "riposti"})).await[0]["progetti"].as_array().unwrap().is_empty());
+}

@@ -44,6 +44,29 @@ with sync_playwright() as pw:
         with g.expect_file_chooser() as fc: g.click("#al")
         fc.value.set_files(D+"/nota.txt"); g.wait_for_selector("#alleg span"); g.fill("#comp textarea","Quanto dura la garanzia?"); g.click("#inv"); g.wait_for_selector(".mess[data-t] .md >> text=Dura 24 mesi",timeout=30000); ok(True,"documento allegato alla chat usato come fonte")
     except Exception as e: ok(False,"opere "+str(e)[:300])
+    # ordine: cercare, esportare, sintesi, archiviare, cestino con ripristino, sempre con conferma
+    try:
+        def menu():
+            if not g.is_visible("#trova"): g.click("#menu"); g.wait_for_selector("#trova",state="visible")
+        def chiudi():
+            if g.locator("#lato.ap").count(): g.mouse.click(g.viewport_size["width"]-6,300); g.wait_for_selector("#lato.ap",state="detached")
+        def conta(k):
+            for _ in range(60):
+                if g.locator("#chatlista .voce").count()==k: return
+                time.sleep(.25)
+            raise Exception("chat in elenco: %d invece di %d"%(g.locator("#chatlista .voce").count(),k))
+        menu(); g.fill("#trova","garanzia"); g.wait_for_selector("#chatlista .voce .q"); ok("garanzia" in g.inner_text("#chatlista").lower(),"ricerca nelle chat: %d risultati"%g.locator("#chatlista .voce").count()); g.fill("#trova",""); g.wait_for_selector("#chatlista h3",state="attached"); chiudi()
+        n0=g.locator("#chatlista .voce").count(); tit=g.inner_text("#tit"); g.click("#opz")
+        with g.expect_download() as d: g.click("#oes"); g.click("dialog[open] [data-fo] >> nth=5")
+        d.value.save_as("foto/chat.md"); tx=open("foto/chat.md").read(); ok("## Richiesta" in tx and "Quanto dura la garanzia?" in tx,"chat esportata per intero: %d caratteri"%len(tx))
+        g.click("#opz"); g.screenshot(path="foto/s2e.png"); g.click("#oel"); g.wait_for_selector("dialog[open] >> text=Sposta nel cestino"); ok("30 giorni" in g.inner_text("dialog[open]"),"eliminare chiede conferma e spiega il cestino"); g.click("dialog[open] >> text=Annulla"); time.sleep(.3); ok(g.locator("#chatlista .voce").count()==n0,"annullando non si elimina nulla")
+        g.click("#opz"); g.click("#oel"); g.click("dialog[open] >> text=Sposta nel cestino"); conta(n0-1); ok(True,"chat nel cestino")
+        menu(); g.click("#nav [data-v=riposti]"); g.wait_for_selector("[data-df]"); g.screenshot(path="foto/s2f.png"); ok(tit[:20] in g.inner_text("#corpo") and "si elimina tra 30 giorni" in g.inner_text("#corpo"),"cestino con scadenza")
+        g.click("[data-df]"); g.wait_for_selector("dialog[open] >> text=non si potrà più recuperare"); g.click("dialog[open] >> text=Annulla"); g.click("[data-rp]"); conta(n0); ok(True,"chat ripristinata dal cestino")
+        menu(); g.locator("#chatlista .voce").first.click(); g.wait_for_selector(".mess"); g.click("#opz"); g.click("#osi"); g.wait_for_selector("[data-le]",timeout=60000); ok("Ecco la sintesi" in g.locator(".mess[data-t] .md").last.inner_text(),"sintesi per trasferire pronta in una nuova chat")
+        g.locator("[data-le]").last.click(); g.wait_for_selector("#foglio .carta h1"); ok("Sintesi per il trasferimento" in g.inner_text("#foglio .carta"),"sintesi leggibile e scaricabile"); g.evaluate("window.nostraIndietro()")
+        g.click("#opz"); g.click("#oar"); g.wait_for_selector(".avviso, #avvisi >> text=archiviata"); menu(); g.click("#nav [data-v=riposti]"); g.wait_for_selector("text=archiviato"); ok(True,"chat archiviata e visibile nell'archivio"); g.click("[data-rp]"); time.sleep(.5)
+    except Exception as e: ok(False,"ordine "+str(e)[:300])
     # progetto web + prova
     g.click("#menu"); g.click("[data-v=progetti]"); g.click("#np"); g.fill("#pn","Gioco"); g.select_option("#pt","web"); g.click("dialog .p"); g.wait_for_selector("#nc"); g.click("#nc"); g.fill("#comp textarea","crea una app web"); g.click("#inv"); 
     f=g.frame_locator("dialog iframe"); f.locator("h1").wait_for(timeout=10000); ok(f.locator("h1").inner_text()=="Ciao","app web provata da sola nel riquadro isolato"); g.click("dialog .fine button >> nth=0")

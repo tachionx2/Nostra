@@ -43,6 +43,8 @@ pub enum Esito {
 mod opera;
 #[path = "film.rs"]
 mod film;
+#[path = "archivio.rs"]
+mod archivio;
 
 struct Vivo {
     testo: Mutex<String>,
@@ -329,7 +331,9 @@ impl Cervello {
                 "versione": env!("CARGO_PKG_VERSION"), "telefono": self.op.telefono, "rete": *self.rete.read().unwrap(), "mac": mac()}))),
             // chat
             "chat_elenco" => {
-                let v = self.db.righe("SELECT id, titolo, progetto, aggiornato FROM conversazioni WHERE utente=? ORDER BY aggiornato DESC LIMIT 500", &[&chi.id])?;
+                self.cestino_scaduti();
+                // Nell'elenco stanno solo le chat in uso: né archiviate né nel cestino, e non quelle di un progetto riposto.
+                let v = self.db.righe("SELECT id, titolo, progetto, aggiornato FROM conversazioni WHERE utente=? AND id NOT IN (SELECT id FROM stati WHERE tipo='chat') AND (progetto IS NULL OR progetto NOT IN (SELECT id FROM stati WHERE tipo='progetto')) ORDER BY aggiornato DESC LIMIT 500", &[&chi.id])?;
                 let vivi: Vec<String> = self.vivi.lock().unwrap().keys().cloned().collect();
                 Ok(Esito::Uno(json!({"chat": v, "attive": vivi})))
             }
@@ -345,9 +349,55 @@ impl Cervello {
             }
             "chat_elimina" => {
                 self.conversazione(chi, s(&r, "id"))?;
-                self.ferma(s(&r, "id"));
-                self.db.fai("DELETE FROM conversazioni WHERE id=?", &[&s(&r, "id")])?;
+                // Di norma si va nel cestino, da cui si può tornare indietro; l'eliminazione vera va chiesta.
+                if r["definitivo"] == true { self.chat_distruggi(s(&r, "id"))?; } else { self.ferma(s(&r, "id")); self.stato_metti("chat", s(&r, "id"), "cestino")?; }
                 ok()
+            }
+            "chat_archivia" => {
+                self.conversazione(chi, s(&r, "id"))?;
+                self.stato_metti("chat", s(&r, "id"), if r["attivo"] == false { "" } else { "archivio" })?;
+                ok()
+            }
+            "chat_sposta" => {
+                self.conversazione(chi, s(&r, "id"))?;
+                let p = s(&r, "progetto");
+                if p.is_empty() { self.db.fai("UPDATE conversazioni SET progetto=NULL WHERE id=?", &[&s(&r, "id")])?; }
+                else { self.progetto(chi, p, false)?; self.db.fai("UPDATE conversazioni SET progetto=? WHERE id=?", &[&p, &s(&r, "id")])?; }
+                ok()
+            }
+            "chat_esporta" => {
+                let c = self.conversazione(chi, s(&r, "id"))?;
+                Ok(Esito::Uno(json!({"nome": s(&c, "titolo"), "testo": self.chat_in_testo(&c, "#")?})))
+            }
+            "progetto_esporta" => {
+                let p = self.progetto(chi, s(&r, "id"), false)?;
+                Ok(Esito::Uno(json!({"nome": s(&p, "nome"), "testo": self.progetto_in_testo(chi, &p)?})))
+            }
+            "progetto_archivia" => {
+                self.progetto(chi, s(&r, "id"), true)?;
+                self.stato_metti("progetto", s(&r, "id"), if r["attivo"] == false { "" } else { "archivio" })?;
+                ok()
+            }
+            "riposti" => Ok(Esito::Uno(self.riposti(chi)?)),
+            "ripristina" => {
+                if s(&r, "tipo") == "progetto" { self.progetto(chi, s(&r, "id"), true)?; } else { self.conversazione(chi, s(&r, "id"))?; }
+                self.stato_metti(if s(&r, "tipo") == "progetto" { "progetto" } else { "chat" }, s(&r, "id"), "")?;
+                ok()
+            }
+            "cestino_svuota" => {
+                let x = self.riposti(chi)?;
+                for c in x["chat"].as_array().unwrap().iter().filter(|c| s(c, "stato") == "cestino") { self.chat_distruggi(s(c, "id"))?; }
+                for p in x["progetti"].as_array().unwrap().iter().filter(|p| s(p, "stato") == "cestino") { self.progetto_distruggi(s(p, "id"))?; }
+                ok()
+            }
+            "sintesi" => {
+                // "di" serve all'app, dove "id" indica la chat in cui si scrive.
+                let di = if s(&r, "di").is_empty() { s(&r, "id") } else { s(&r, "di") };
+                // Una nuova chat il cui risultato è il documento di passaggio di consegne.
+                let (tipo, titolo) = if s(&r, "tipo") == "progetto" { ("progetto", s(&self.progetto(chi, di, false)?, "nome").to_string()) } else { ("chat", s(&self.conversazione(chi, di)?, "titolo").to_string()) };
+                let mut q = json!({"testo": format!("Prepara la sintesi per trasferire {} «{titolo}»", if tipo == "progetto" { "il progetto" } else { "la chat" }), "compito": "chat", "cerca": "no", "_sintesi": {"tipo": tipo, "id": di}});
+                if !s(&r, "modello").is_empty() { q["modello"] = r["modello"].clone(); }
+                self.chat_invia(chi, &q).await
             }
             "chat_invia" => self.chat_invia(chi, &r).await,
             "chat_segui" => {
@@ -361,10 +411,10 @@ impl Cervello {
             }
             "cerca" => {
                 let q = format!("%{}%", obbligo(&r, "testo", 200)?.replace(['%', '_'], " "));
-                Ok(Esito::Uno(json!({"risultati": self.db.righe("SELECT c.id, c.titolo, substr(m.testo,1,160) AS testo FROM messaggi m JOIN conversazioni c ON c.id=m.conv WHERE c.utente=? AND m.testo LIKE ? ORDER BY m.id DESC LIMIT 40", &[&chi.id, &q])?})))
+                Ok(Esito::Uno(json!({"risultati": self.db.righe("SELECT c.id, c.titolo, substr(m.testo,1,160) AS testo FROM messaggi m JOIN conversazioni c ON c.id=m.conv WHERE c.utente=? AND m.testo LIKE ? AND c.id NOT IN (SELECT id FROM stati WHERE tipo='chat' AND stato='cestino') ORDER BY m.id DESC LIMIT 40", &[&chi.id, &q])?})))
             }
             // progetti
-            "progetti" => Ok(Esito::Uno(json!({"progetti": self.db.righe("SELECT p.*, u.nome AS autore, (SELECT count(*) FROM documenti d WHERE d.progetto=p.id) AS documenti, (SELECT count(*) FROM sorgenti d WHERE d.progetto=p.id) AS file, p.utente=?1 AS mio FROM progetti p JOIN utenti u ON u.id=p.utente WHERE p.utente=?1 OR p.condiviso=1 ORDER BY p.creato DESC", &[&chi.id])?}))),
+            "progetti" => Ok(Esito::Uno(json!({"progetti": self.db.righe("SELECT p.*, u.nome AS autore, (SELECT count(*) FROM documenti d WHERE d.progetto=p.id) AS documenti, (SELECT count(*) FROM sorgenti d WHERE d.progetto=p.id) AS file, p.utente=?1 AS mio FROM progetti p JOIN utenti u ON u.id=p.utente WHERE (p.utente=?1 OR p.condiviso=1) AND p.id NOT IN (SELECT id FROM stati WHERE tipo='progetto') ORDER BY p.creato DESC", &[&chi.id])?}))),
             "progetto_salva" => {
                 let nome = obbligo(&r, "nome", 100)?;
                 let istr = s(&r, "istruzioni");
@@ -391,12 +441,7 @@ impl Cervello {
             "progetto_elimina" => {
                 let id = s(&r, "id");
                 self.progetto(chi, id, true)?;
-                self.db.fai("DELETE FROM brani WHERE progetto=?", &[&id])?;
-                self.db.fai("DELETE FROM progetti WHERE id=?", &[&id])?;
-                if id.len() == 16 && id.chars().all(|c| c.is_ascii_hexdigit()) {
-                    self.ferma(id);
-                    let _ = std::fs::remove_dir_all(self.op.dir.join("officina").join(id));
-                }
+                if r["definitivo"] == true { self.progetto_distruggi(id)?; } else { self.ferma(id); self.stato_metti("progetto", id, "cestino")?; }
                 ok()
             }
             "documenti" => {
@@ -1157,6 +1202,7 @@ impl Cervello {
             }
         }
 
+        if let Some(x) = r.get("_sintesi") { return self.sintesi(chi, conv, x, m, motore, v).await }
         // Opere lunghe: libri e traduzioni intere, scritti in autonomia un pezzo alla volta.
         if prog.is_none_or(|p| s(p, "tipo") == "chat") {
             let istr = prog.map(|p| s(p, "istruzioni")).unwrap_or("");

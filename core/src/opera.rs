@@ -329,7 +329,7 @@ impl Cervello {
             cap.len(), (tot / PAROLE_PAGINA).max(1), piano["controlli"].as_u64().unwrap_or(0), piano["riscritti"].as_u64().unwrap_or(0)))
     }
 
-    fn opera_consegna(&self, chi: &Chi, conv: &str, v: &Arc<Vivo>, id: &str, piano: &Value, titolo: &str, doc: &str, messaggio: &str) -> Result<()> {
+    pub(super) fn opera_consegna(&self, chi: &Chi, conv: &str, v: &Arc<Vivo>, id: &str, piano: &Value, titolo: &str, doc: &str, messaggio: &str) -> Result<()> {
         let nome: String = titolo.chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).take(60).collect();
         let (fid, p, registra) = self.nuovo_file(chi, &format!("{}.md", if nome.trim().is_empty() { "Opera" } else { nome.trim() }), "text/markdown");
         std::fs::write(p, doc)?;
