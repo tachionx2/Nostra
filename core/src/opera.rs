@@ -220,7 +220,8 @@ impl Cervello {
                     if cap.len() >= 3.min(n_cap) && (giro == 2 || voluta.is_none() || scritta.is_none() || scritta == voluta) { break }
                 }
                 ensure!(cap.len() >= 2, "il modello non è riuscito a preparare l'indice: riprova o scegli un modello più capace");
-                cap.truncate(n_cap + 5);
+                // Il modello a volte propone più capitoli del richiesto: l'opera verrebbe molto più lunga di quanto chiesto.
+                cap.truncate(n_cap);
                 let fatti: Vec<&str> = t.split_once("FACTS").map(|x| x.1).unwrap_or("").split("CHAPTERS").next().unwrap_or("").lines().map(|l| l.trim().trim_start_matches(':').trim()).filter(|l| l.starts_with(['-', '*', '•']) && l.len() > 3).take(14).collect();
                 let titolo = Some(campo(&t, "TITLE")).filter(|x| !x.is_empty()).map(|x| x.trim_matches(['"', '«', '»']).to_string()).unwrap_or_else(|| automatico::nome_progetto(testo));
                 let piano = json!({"tipo": "libro", "richiesta": testo.chars().take(3000).collect::<String>(), "titolo": titolo, "lingua": voluta.unwrap_or(campo(&t, "LANGUAGE")), "stile": campo(&t, "STYLE"), "fatti": fatti.join("\n"),

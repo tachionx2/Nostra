@@ -391,6 +391,8 @@ async fn ordine_e_trasferimento() {
     for i in 0..6 { e(json!({"op": "chat_invia", "chat": c2, "testo": format!("Messaggio numero {i}. {}", "Parole di riempimento per allungare la chat. ".repeat(60)), "cerca": "no"})).await; }
     let v = e(json!({"op": "sintesi", "tipo": "chat", "id": c2})).await;
     let d = leggi(v.iter().find_map(|x| x["file"].as_str()).unwrap().to_string()).await;
+    // il modello parte in inglese: la sintesi viene rifatta in italiano
+    assert!(v.iter().any(|x| x["stato"] == "riscrivo la sintesi nella lingua giusta") && d.contains("## Scopo") && !d.contains("## Goal"), "{d}");
     assert!(v.iter().any(|x| x["stato"].as_str().is_some_and(|s| s.starts_with("leggo la parte 2 di"))) && (2..=9).any(|n| d.contains(&format!("Appunti letti: {n}."))), "{d}");
     e(json!({"op": "chat_elimina", "id": v[0]["chat"], "definitivo": true})).await;
 

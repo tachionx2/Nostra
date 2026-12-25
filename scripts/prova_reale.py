@@ -45,13 +45,14 @@ try:
     t = time.time(); v = api("chat_invia", testo="Scrivi un manuale di 10 pagine sulla cura delle piante da appartamento", compito="auto", cerca="auto"); r = testo(v)
     idf = next(x["file"] for x in v if "file" in x); doc = b"".join(base64.b64decode(x["b"]) for x in api("file_leggi", id=idf) if "b" in x).decode()
     print("OPERA", r[:300].replace("\n", " "), "|", len(doc.split()), "parole,", doc.count("\n## "), "titoli,", f"{time.time()-t:.0f} s"); print(doc[:600])
-    assert len(doc.split()) > 1200 and doc.count("\n## ") >= 3, "opera troppo corta o senza capitoli"
+    assert 1200 < len(doc.split()) < 7000 and doc.count("\n## ") >= 3, "opera troppo corta, troppo lunga o senza capitoli"
     it, es = sum(doc.count(x) for x in (" delle ", " che ", " è ", " sono ", " gli ")), sum(doc.count(x) for x in (" los ", " las ", " y ", " está ", " el "))
     print("lingua: parole italiane", it, "spagnole", es); assert it > es * 3, "il manuale non è in italiano"
     # sintesi per trasferire un progetto, scritta da un modello vero
     pr = api("progetti")[0]["progetti"]; v = api("sintesi", tipo="progetto", id=pr[-1]["id"]); idf = next(x["file"] for x in v if "file" in x)
     doc = b"".join(base64.b64decode(x["b"]) for x in api("file_leggi", id=idf) if "b" in x).decode(); print("SINTESI", len(doc.split()), "parole,", doc.count("\n## "), "sezioni |", doc[:500].replace("\n", " "))
     assert doc.startswith("# Sintesi per il trasferimento") and doc.count("\n## ") >= 3 and len(doc.split()) > 60, "sintesi incompleta"
+    assert "## Scopo" in doc and "## Goal" not in doc, "la sintesi non è in italiano"
     print("consigliati:", api("modelli_consigliati")[0])
     # tutto automatico: Nostra decide da sola dove cercare e che progetto creare
     for q in ("Chi era Enrico Fermi?", "Quali sono le notizie di oggi sull'economia?", "Riassumi in una frase https://arxiv.org/abs/1706.03762"):

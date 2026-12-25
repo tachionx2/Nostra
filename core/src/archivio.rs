@@ -131,7 +131,11 @@ impl Cervello {
             (s(&c, "titolo").to_string(), self.chat_in_testo(&c, "#")?, String::new())
         };
         ensure!(parole(&materiale) > 30, "c'è troppo poco da riassumere");
-        let lingua = crate::lingua::rileva(&materiale).unwrap_or("the language of the material");
+        // La lingua è quella in cui scrive l'utente; nel dubbio l'italiano, che è la lingua dell'app.
+        let richieste = self.db.righe("SELECT m.testo FROM messaggi m JOIN conversazioni c ON c.id=m.conv WHERE m.ruolo='user' AND (c.id=?1 OR c.progetto=?1) ORDER BY m.id DESC LIMIT 30", &[&s(cosa, "id")])?.iter().map(|x| s(x, "testo").to_string()).collect::<Vec<_>>().join(". ");
+        let lingua = crate::lingua::rileva(&richieste).or_else(|| crate::lingua::rileva(&materiale)).unwrap_or("Italian");
+        let sezioni = if lingua == "Italian" { "\"## Scopo\", \"## Contesto e vincoli\", \"## Decisioni prese\", \"## Stato attuale\", \"## Dati e riferimenti importanti\", \"## Problemi aperti\", \"## Prossimi passi\"".to_string() }
+            else { format!("\"## Goal\", \"## Context and constraints\", \"## Decisions taken\", \"## Current state\", \"## Important data and references\", \"## Open problems\", \"## Next steps\"{}", if lingua == "English" { String::new() } else { format!(" (translate these headings into {lingua})") }) };
         let p = Penna { mo, m, v };
         let mut pezzi = blocchi(&materiale, 9000);
         // Di un lavoro lunghissimo contano soprattutto l'inizio (gli scopi) e la parte recente.
@@ -159,8 +163,16 @@ impl Cervello {
         let testa = format!("# Sintesi per il trasferimento: {titolo}\n\n*Da incollare o allegare in una nuova chat, in un altro progetto o in un'altra AI per continuare il lavoro. Preparata il {}.*\n\n{fisso}", data(adesso()));
         self.mostra(v, &testa);
         v.di(json!({"stato": "scrivo la sintesi"}));
-        let corpo = self.penna(&p, &format!("You write a handover document so that another person or another AI can continue this work with no access to the original. Write in {lingua}. Be compact but complete: keep exact names, numbers, file names and decisions; do not invent anything; if something is unknown, say so. Use exactly these Markdown sections, translated into {lingua}: \"## Goal\", \"## Context and constraints\", \"## Decisions taken\", \"## Current state\", \"## Important data and references\", \"## Open problems\", \"## Next steps\". Output only the document sections, with no title and no preface."),
-            &format!("MATERIAL:\n{}", appunti.join("\n\n").chars().take(22000).collect::<String>()), 2200, 0.3, true).await?.0;
+        let mut corpo = String::new();
+        for giro in 0..2 {
+            let sis = format!("{}{}", format!("You write a handover document so that another person or another AI can continue this work with no access to the original. Write in {lingua}. Be compact but complete: keep exact names, numbers, file names and decisions; do not invent anything; if something is unknown, say so. Use exactly these Markdown sections, in this order: {sezioni}. Every sentence must be in {lingua}. Output only the document sections, with no title and no preface."), if giro == 0 { String::new() } else { format!(" IMPORTANT: the previous attempt was written in the wrong language. Write ONLY in {lingua}.") });
+            if giro > 0 { v.di(json!({"stato": "riscrivo la sintesi nella lingua giusta"})); self.mostra(v, &testa); }
+            let t = self.penna(&p, &sis, &format!("MATERIAL:\n{}", appunti.join("\n\n").chars().take(22000).collect::<String>()), 2200, 0.3, true).await?.0;
+            // Se il modello ha scritto in un'altra lingua, si rifà una volta.
+            let giusta = crate::lingua::rileva(&t).is_none_or(|x| x == lingua);
+            if corpo.is_empty() || giusta { corpo = t; }
+            if giusta { break }
+        }
         ensure!(parole(&corpo) > 20, "il modello non è riuscito a scrivere la sintesi: riprova o scegli un modello più capace");
         let doc = format!("{testa}{}\n", corpo.trim());
         let nota = format!("Ecco la sintesi di **{titolo}**: {} parole al posto di {}.{}\n\nPer continuare altrove, apri il file qui sotto e scaricalo o copialo in una nuova chat, in un altro progetto o in un'altra AI. È un riassunto scritto dal modello: per avere ogni parola usa «Esporta tutto».",
