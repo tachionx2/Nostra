@@ -15,7 +15,10 @@ def ok(c,n):
     if not c: male.append(n)
 with sync_playwright() as pw:
     b=pw.chromium.launch(channel="chrome",args=["--no-sandbox","--use-gl=swiftshader","--enable-unsafe-swiftshader"])
-    c=b.new_context(viewport={"width":390,"height":800},device_scale_factor=2,color_scheme="light",accept_downloads=True); g=c.new_page()
+    c=b.new_context(viewport={"width":390,"height":800},device_scale_factor=2,color_scheme="light",accept_downloads=True)
+    # microfono e voce finti: il riconoscimento "sente" le frasi in __frasi, la sintesi annota ciò che dice in __detto
+    c.add_init_script("""window.__detto=[];window.__frasi=[];class RV{start(){setTimeout(()=>{const t=window.__frasi.shift()||'';if(t)this.onresult&&this.onresult({results:[[{transcript:t}]]});this.onend&&this.onend()},150)}stop(){}abort(){}}window.SpeechRecognition=RV;window.SpeechSynthesisUtterance=class{constructor(t){this.text=t}};Object.defineProperty(window,'speechSynthesis',{value:{getVoices:()=>[],speak(u){window.__detto.push(u.text);setTimeout(()=>u.onend&&u.onend(),30)},cancel(){}}});""")
+    g=c.new_page()
     g.on("console",lambda m: err.append(m.text) if m.type=="error" else None); g.on("pageerror",lambda e: err.append("JS "+str(e)))
     g.goto(url); g.wait_for_selector(".idee button"); g.screenshot(path="foto/s1.png")
     ok("#g=" not in g.url,"gettone tolto dall'indirizzo")
@@ -67,6 +70,21 @@ with sync_playwright() as pw:
         g.locator("[data-le]").last.click(); g.wait_for_selector("#foglio .carta h1"); ok("Sintesi per il trasferimento" in g.inner_text("#foglio .carta"),"sintesi leggibile e scaricabile"); g.evaluate("window.nostraIndietro()")
         g.click("#opz"); g.click("#oar"); g.wait_for_selector(".avviso, #avvisi >> text=archiviata"); menu(); g.click("#nav [data-v=riposti]"); g.wait_for_selector("text=archiviato"); ok(True,"chat archiviata e visibile nell'archivio"); g.click("[data-rp]"); time.sleep(.5)
     except Exception as e: ok(False,"ordine "+str(e)[:300])
+    # voce: dettare, conversare, farsi leggere una risposta
+    try:
+        def finche(f,cosa):
+            for _ in range(80):
+                if f(): return
+                time.sleep(.25)
+            raise Exception("non è successo: "+cosa)
+        menu(); g.click("#nav [data-v=nuova]"); g.wait_for_selector("#mic"); ok(g.get_attribute("#inv","aria-label")=="Conversazione a voce","a campo vuoto il pulsante apre la conversazione a voce")
+        g.evaluate("window.__frasi=['Quanto dura la garanzia del prodotto']"); g.click("#mic"); finche(lambda: g.input_value("#comp textarea")=="Quanto dura la garanzia del prodotto","dettatura"); ok(g.get_attribute("#inv","aria-label")=="Invia","dettatura nel campo del messaggio, pronta da inviare")
+        g.fill("#comp textarea",""); g.evaluate("window.__frasi=['Ciao, mi senti bene']; window.__detto=[]"); g.click("#inv"); g.wait_for_selector("#voce"); finche(lambda: g.evaluate("window.__detto.length")>0,"risposta parlata"); g.screenshot(path="foto/s2g.png")
+        ok("Eco: Ciao, mi senti bene" in " ".join(g.evaluate("window.__detto")),"conversazione a voce: domanda sentita e risposta detta: "+" ".join(g.evaluate("window.__detto"))[:60])
+        finche(lambda: "In pausa" in g.inner_text("#vst"),"pausa dopo il silenzio"); g.evaluate("window.__frasi=['E adesso']; window.__detto=[]"); g.click("#vin"); finche(lambda: g.evaluate("window.__detto.length")>0,"secondo giro"); ok(True,"dopo il silenzio va in pausa e riprende a comando")
+        g.click("#vch"); ok(g.locator("#voce").count()==0 and g.locator(".mess[data-t]").count()>=2,"chiusa la conversazione, i messaggi restano nella chat")
+        g.evaluate("window.__detto=[]"); g.locator("[data-ascolta]").last.click(); finche(lambda: g.evaluate("window.__detto.length")>0,"lettura"); ok(True,"una risposta si può ascoltare")
+    except Exception as e: ok(False,"voce "+str(e)[:300])
     # progetto web + prova
     g.click("#menu"); g.click("[data-v=progetti]"); g.click("#np"); g.fill("#pn","Gioco"); g.select_option("#pt","web"); g.click("dialog .p"); g.wait_for_selector("#nc"); g.click("#nc"); g.fill("#comp textarea","crea una app web"); g.click("#inv"); 
     f=g.frame_locator("dialog iframe"); f.locator("h1").wait_for(timeout=10000); ok(f.locator("h1").inner_text()=="Ciao","app web provata da sola nel riquadro isolato"); g.click("dialog .fine button >> nth=0")

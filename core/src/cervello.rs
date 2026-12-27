@@ -1225,6 +1225,8 @@ impl Cervello {
         // Istruzioni, documenti, ricerca.
         let mut sis = String::from("Sei Nostra, un assistente AI personale. Rispondi nella lingua dell'utente, con precisione e senza inventare: se non sai qualcosa, dillo. Per medicina, diritto e denaro indica i limiti della risposta e quando serve un professionista. Per le formule usa LaTeX tra $ e $$. L'utente può scaricare ogni tua risposta come Word, PDF, PowerPoint, Excel o LibreOffice con il pulsante Scarica: non dire mai che non puoi creare file. Se chiede una presentazione o delle slide, scrivi un titolo con # e poi una sezione ## per ogni diapositiva con pochi punti elenco brevi. Se chiede un foglio di calcolo, Excel o una tabella di dati, scrivi tabelle Markdown, con le formule in stile Excel (per esempio =SUM(B2:B5)) nelle celle da calcolare. Per testi lunghi come libri o trattati proponi prima l'indice e poi scrivi un capitolo completo per risposta.");
         sis += &format!(" Oggi è il {}.", data(adesso()));
+        // In una conversazione a voce la risposta viene ascoltata, non letta.
+        if r["voce"] == true { sis += " L'utente ti sta parlando a voce e ascolterà la risposta: rispondi in modo naturale e discorsivo, in poche frasi, senza elenchi, tabelle, titoli, formule o codice, a meno che li chieda."; }
         let mut elenco: Vec<Value> = vec![];
         let mut solo = false;
         if let Some(p) = prog {

@@ -4,7 +4,7 @@ const nat = window.NostraNativa, $ = (s, e = document) => e.querySelector(s), $$
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const mem = { get: k => { try { return JSON.parse(localStorage.getItem(k)) } catch { return null } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)) } catch {} } };
 const I = Object.fromEntries(Object.entries({
-  arc: "M4 6h16v4H4zM6 10v9h12v-9M10 14h4", menu: "M4 7h16M4 12h16M4 17h16", piu: "M12 5v14M5 12h14", chat: "M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", prog: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4", onde: "M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4", arc: "M4 6h16v4H4zM6 10v9h12v-9M10 14h4", menu: "M4 7h16M4 12h16M4 17h16", piu: "M12 5v14M5 12h14", chat: "M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", prog: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   gal: "M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15 9h.01", lav: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", mod: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9", ute: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M17 11a3 3 0 1 0-1-5.8M18 15c2.500.5 4 2.500 4 5",
   imp: "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4", invia: "M12 19V5M6 11l6-6 6 6", stop: "M7 7h10v10H7z", alle: "M20 11l-8.500 8.500a5 5 0 0 1-7-7L13 4a3.300 3.300 0 0 1 4.700 4.700L9.500 17a1.700 1.700 0 0 1-2.400-2.400L14.500 7.500", cerca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4", x: "M6 6l12 12M18 6L6 18", opz: "M12 6h.01M12 12h.01M12 18h.01",
 }).map(([k, d]) => [k, `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`]));
@@ -125,7 +125,7 @@ const fontiHtml = f => f?.length ? `<details class="fonti"><summary>${f.length} 
 const haFile = t => /^\W*FILE:/m.test(t);
 function messHtml(m) {
   if (m.ruolo === "user") return `<div class="mess user"><div>${m.file ? mediaHtml(JSON.parse(m.file)) : ""}${esc(m.testo)}</div></div>`;
-  return `<div class="mess" data-t="${m.id}"><div class="md ${m.stato === "errore" ? "er" : ""}">${md(m.testo)}</div>${m.file ? mediaHtml(JSON.parse(m.file)) : ""}${fontiHtml(m.fonti && JSON.parse(m.fonti))}<div class="chi"><span>${esc(m.modello || "")}${m.stato === "interrotto" ? " · interrotto" : ""}</span><button data-copia-m>Copia</button>${m.testo.length > 300 || m.testo.includes("|--") || m.testo.includes("| --") ? "<button data-word>Scarica</button>" : ""}${haFile(m.testo) && progetto() ? "<button data-prova>Apri il progetto</button>" : ""}</div></div>`;
+  return `<div class="mess" data-t="${m.id}"><div class="md ${m.stato === "errore" ? "er" : ""}">${md(m.testo)}</div>${m.file ? mediaHtml(JSON.parse(m.file)) : ""}${fontiHtml(m.fonti && JSON.parse(m.fonti))}<div class="chi"><span>${esc(m.modello || "")}${m.stato === "interrotto" ? " · interrotto" : ""}</span><button data-copia-m>Copia</button>${puoParlare() && m.ruolo !== "user" && m.testo ? "<button data-ascolta>Ascolta</button>" : ""}${m.testo.length > 300 || m.testo.includes("|--") || m.testo.includes("| --") ? "<button data-word>Scarica</button>" : ""}${haFile(m.testo) && progetto() ? "<button data-prova>Apri il progetto</button>" : ""}</div></div>`;
 }
 async function vistaChat() {
   const p = progetto(); testa(S.conv ? S.chat.find(c => c.id === S.conv)?.titolo || "Chat" : p ? p.nome : "Nuova chat", S.conv ? `<button class="tondo" id="opz" aria-label="Opzioni della chat">${I.opz}</button>` : "");
@@ -148,7 +148,7 @@ async function vistaChat() {
   const e = pagina(d.messaggi.filter(m => m.stato !== "in_corso").map(messHtml).join("")); riempiMedia(e); legaMess(e, d.messaggi); $("#corpo").scrollTop = 1e9;
   if (d.attiva) ricevi({ op: "chat_segui", id: S.conv });
 }
-function legaMess(e, mm) { $$("[data-t]", e).forEach(b => { const m = mm.find(x => x.id == b.dataset.t); $("[data-copia-m]", b).onclick = () => copia(m.testo); $("[data-word]", b)?.addEventListener("click", () => scaricaCome(m.testo)); $("[data-prova]", b)?.addEventListener("click", () => vai("progetto", S.pid)) }) }
+function legaMess(e, mm) { $$("[data-t]", e).forEach(b => { const m = mm.find(x => x.id == b.dataset.t); $("[data-copia-m]", b).onclick = () => copia(m.testo); $("[data-ascolta]", b)?.addEventListener("click", e => { const p = e.currentTarget; if (p.textContent === "Ferma") return taci(); $$("[data-ascolta]").forEach(x => x.textContent = "Ascolta"); p.textContent = "Ferma"; parla(m.testo).catch(x => avviso(x.message)).finally(() => p.textContent = "Ascolta") }); $("[data-word]", b)?.addEventListener("click", () => scaricaCome(m.testo)); $("[data-prova]", b)?.addEventListener("click", () => vai("progetto", S.pid)) }) }
 async function apriChat(id) { pulisci(); S.vista = "chat"; S.conv = id; S.pid = S.chat.find(c => c.id === id)?.progetto || null; disegnaNav(); await prova(vistaChat) }
 // Cerca nelle chat: i risultati prendono il posto dell'elenco finché la casella non è vuota.
 let cercaT; document.addEventListener("input", e => { if (e.target.id !== "trova") return; clearTimeout(cercaT); cercaT = setTimeout(async () => { const q = e.target.value.trim(), l = $("#chatlista"); if (q.length < 2) return disegnaNav(); try { const r = (await uno("cerca", { testo: q })).risultati, visti = new Set; if (e.target.value.trim() !== q) return; l.innerHTML = r.filter(x => !visti.has(x.id) && visti.add(x.id)).map(x => `<button class="voce" data-c="${x.id}" style="display:block;height:auto;white-space:normal;text-align:left"><span class="t">${esc(x.titolo)}</span><br><span class="q">${esc(x.testo.slice(0, 90))}</span></button>`).join("") || '<p class="q" style="padding:12px">Nessuna chat contiene queste parole.</p>'; $$("button", l).forEach(b => b.onclick = () => { chiudiMenu(); apriChat(b.dataset.c) }) } catch { } }, 250) });
@@ -182,15 +182,67 @@ let inCorso = null;
 function compositore() {
   const p = progetto(), vecchio = $("#comp textarea")?.value || "", vis = ["immagine", "modifica"].includes(comp.compito), tel = S.dove === "telefono";
   const cc = Object.entries(COMPITI).filter(([k]) => inRete() ? !["immagine", "modifica", "video", "3d"].includes(k) : !tel || ["auto", "chat", "traduzione", "codice"].includes(k) || (S.haImm && ["immagine", "modifica"].includes(k)));
-  $("#piede").innerHTML = `<form id="comp"><div class="sc"><div id="alleg">${comp.file.map((f, i) => `<span>${esc(f.nome)}<button type="button" data-x="${i}" aria-label="Togli ${esc(f.nome)}">✕</button></span>`).join("")}</div><textarea rows="1" aria-label="Messaggio" placeholder="${p ? "Scrivi in " + esc(p.nome) : "Chiedi qualcosa a Nostra"}"></textarea><div class="b"><div class="f">${`<button type="button" class="tondo" id="al" aria-label="Allega un file">${I.alle}</button>`}<select id="co" aria-label="Tipo di richiesta">${cc.map(([k, n]) => `<option value="${k}" ${k === comp.compito ? "selected" : ""}>${n}</option>`).join("")}</select>${vis ? `<select id="dim" aria-label="Formato">${[["1024x1024", "Quadrata"], ["1344x768", "Orizzontale"], ["768x1344", "Verticale"]].map(([k, n]) => `<option value="${k}" ${k === comp.dim ? "selected" : ""}>${n}</option>`).join("")}</select>` : comp.compito === "video" ? `<select id="sec" aria-label="Durata">${[1, 2, 3, 4, 5].map(s => `<option value="${s}" ${s === comp.secondi ? "selected" : ""}>${s} s</option>`).join("")}</select>` : comp.compito === "3d" ? "" : `<select id="ce" aria-label="Ricerca in rete">${[["auto", "Auto"], ["web", "Rete"], ["paper", "Paper"], ["notizie", "Notizie"], ["no", "No rete"]].map(([k, n]) => `<option value="${k}" ${comp.cerca === k ? "selected" : ""}>${n}</option>`).join("")}</select><button type="button" id="ra" class="${comp.ragiona === true ? "on" : ""}" aria-pressed="${comp.ragiona === true}" title="Più lento, più accurato" style="white-space:nowrap">Pensa</button>`}</div><button class="tondo p" id="inv" aria-label="${inCorso ? "Ferma" : "Invia"}">${inCorso ? I.stop : I.invia}</button></div></div></form>`;
+  $("#piede").innerHTML = `<form id="comp"><div class="sc"><div id="alleg">${comp.file.map((f, i) => `<span>${esc(f.nome)}<button type="button" data-x="${i}" aria-label="Togli ${esc(f.nome)}">✕</button></span>`).join("")}</div><textarea rows="1" aria-label="Messaggio" placeholder="${p ? "Scrivi in " + esc(p.nome) : "Chiedi qualcosa a Nostra"}"></textarea><div class="b"><div class="f">${`<button type="button" class="tondo" id="al" aria-label="Allega un file">${I.alle}</button>`}${puoAscoltare() ? `<button type="button" class="tondo" id="mic" aria-label="Detta con la voce">${I.mic}</button>` : ""}<select id="co" aria-label="Tipo di richiesta">${cc.map(([k, n]) => `<option value="${k}" ${k === comp.compito ? "selected" : ""}>${n}</option>`).join("")}</select>${vis ? `<select id="dim" aria-label="Formato">${[["1024x1024", "Quadrata"], ["1344x768", "Orizzontale"], ["768x1344", "Verticale"]].map(([k, n]) => `<option value="${k}" ${k === comp.dim ? "selected" : ""}>${n}</option>`).join("")}</select>` : comp.compito === "video" ? `<select id="sec" aria-label="Durata">${[1, 2, 3, 4, 5].map(s => `<option value="${s}" ${s === comp.secondi ? "selected" : ""}>${s} s</option>`).join("")}</select>` : comp.compito === "3d" ? "" : `<select id="ce" aria-label="Ricerca in rete">${[["auto", "Auto"], ["web", "Rete"], ["paper", "Paper"], ["notizie", "Notizie"], ["no", "No rete"]].map(([k, n]) => `<option value="${k}" ${comp.cerca === k ? "selected" : ""}>${n}</option>`).join("")}</select><button type="button" id="ra" class="${comp.ragiona === true ? "on" : ""}" aria-pressed="${comp.ragiona === true}" title="Più lento, più accurato" style="white-space:nowrap">Pensa</button>`}</div><button class="tondo p" id="inv" aria-label="${inCorso ? "Ferma" : "Invia"}">${inCorso ? I.stop : I.invia}</button></div></div></form>`;
   // Ogni menu è largo quanto la voce scelta: sul telefono lo spazio è poco.
   const mis = document.createElement("canvas").getContext("2d"); for (const x of $$("#comp select")) { const c = getComputedStyle(x); mis.font = `${c.fontWeight} ${c.fontSize} ${c.fontFamily}`; const l = () => { x.style.width = Math.ceil(mis.measureText(x.selectedOptions[0]?.text || "").width) + 32 + "px" }; l(); x.addEventListener("change", l) }
-  const t = $("#comp textarea"); t.value = vecchio; const alt = () => { t.style.height = "auto"; t.style.height = t.scrollHeight + "px" }; t.oninput = alt; alt();
+  // A campo vuoto il pulsante di invio apre la conversazione a voce, come nelle altre app di AI.
+  const t = $("#comp textarea"); t.value = vecchio; const inv = $("#inv"), faccia = () => { const v = !inCorso && !t.value.trim() && puoAscoltare() && puoParlare(); if (inv.dataset.v !== String(v)) { inv.dataset.v = v; if (!inCorso) { inv.innerHTML = v ? I.onde : I.invia; inv.setAttribute("aria-label", v ? "Conversazione a voce" : "Invia") } } };
+  const alt = () => { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; faccia() }; t.oninput = alt; alt();
+  $("#mic")?.addEventListener("click", () => detta(t, alt));
   t.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer:fine)").matches) { e.preventDefault(); $("#comp").requestSubmit() } };
   $("#co").onchange = e => { comp.compito = e.target.value; compositore() }; $("#ce")?.addEventListener("change", e => comp.cerca = e.target.value); $("#dim")?.addEventListener("change", e => comp.dim = e.target.value); $("#sec")?.addEventListener("change", e => comp.secondi = +e.target.value);
   $("#ra")?.addEventListener("click", () => { comp.ragiona = comp.ragiona === true ? "auto" : true; compositore() }); $$("[data-x]").forEach(b => b.onclick = () => { comp.file.splice(b.dataset.x, 1); compositore() });
   $("#al")?.addEventListener("click", () => scegliFile((inRete() ? "" : tel ? (S.haImm ? "image/png,image/jpeg,image/webp," : "") : "image/png,image/jpeg,image/webp,video/mp4,video/webm,") + ".pdf,.docx,.pptx,.xlsx,.xls,.ods,.odt,.odp,.epub,.txt,.md,.csv,.html,.json", async f => { avviso("Carico " + f.name, 1500); comp.file.push({ id: await caricaFile(f), nome: f.name }); compositore() }));
-  $("#comp").onsubmit = e => { e.preventDefault(); if (inCorso) return prova(() => uno("chat_ferma", { id: inCorso })); const x = t.value.trim(); if (x) { S.tent = 2; t.value = ""; alt(); invia(x) } };
+  $("#comp").onsubmit = e => { e.preventDefault(); if (inCorso) return prova(() => uno("chat_ferma", { id: inCorso })); const x = t.value.trim(); if (x) { S.tent = 2; t.value = ""; alt(); invia(x) } else if (inv.dataset.v === "true") conversazione() };
+}
+// ---------- voce: dettare, ascoltare le risposte, conversare ----------
+// Sul telefono si usano il riconoscimento e la sintesi vocale di Android; nel browser quelli del browser.
+const RV = window.SpeechRecognition || window.webkitSpeechRecognition, linguaVoce = () => navigator.language || "it-IT";
+const puoAscoltare = () => nat ? true : !!RV, puoParlare = () => nat ? true : "speechSynthesis" in window;
+let orecchio, enunciato = 0;
+function ascolta(parziale) {
+  if (nat) return nativo("ascolta", { lingua: linguaVoce() }, m => m.parziale && parziale?.(m.parziale)).then(m => { if (m.errore) throw new Error(m.errore); return (m.testo || "").trim() });
+  return new Promise((ok, no) => {
+    const r = orecchio = new RV; let t = "", err; r.lang = linguaVoce(); r.interimResults = true; r.continuous = false;
+    r.onresult = e => { t = [...e.results].map(x => x[0].transcript).join(" "); parziale?.(t) };
+    r.onerror = e => { if (!["no-speech", "aborted"].includes(e.error)) err = e.error === "not-allowed" || e.error === "service-not-allowed" ? "Per parlare serve il permesso del microfono: consentilo nel browser" : e.error === "network" ? "In questo browser il riconoscimento vocale passa dalla rete, che ora non risponde" : "Riconoscimento vocale non riuscito" };
+    r.onend = () => { if (orecchio === r) orecchio = null; err ? no(new Error(err)) : ok(t.trim()) };
+    try { r.start() } catch (e) { no(e) }
+  });
+}
+const smettiDiAscoltare = () => nat ? nativo("zitto") : orecchio?.stop();
+/** Il testo come va detto: senza segni di formattazione, codice e formule. */
+const daDire = t => t.replace(/```[\s\S]*?(```|$)/g, " (qui c'è del codice) ").replace(/\$\$[\s\S]*?\$\$|\$[^$\n]+\$/g, " (formula) ").replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/^\s*\|?[\s:|-]+\|[\s:|-]*$/gm, "").replace(/[*_`#>|]+/g, " ").replace(/\[\d+\]/g, "").replace(/https?:\/\/\S+/g, "").replace(/[ \t]+/g, " ").trim();
+function parla(testo) {
+  const t = daDire(testo); taci(); if (!t) return Promise.resolve();
+  if (nat) return nativo("parla", { testo: t.slice(0, 12000), lingua: linguaVoce() }).then(m => { if (m.errore) throw new Error(m.errore) });
+  // I browser troncano le frasi lunghe: si dice un pezzo alla volta.
+  const pezzi = t.match(/[^.!?;:\n]{1,220}[.!?;:\n]*|[^.!?;:\n]+/g) || [t], mio = ++enunciato, voce = speechSynthesis.getVoices().find(v => v.lang === linguaVoce()) || speechSynthesis.getVoices().find(v => v.lang.slice(0, 2) === linguaVoce().slice(0, 2));
+  return new Promise(ok => { let i = 0; const prossimo = () => { if (mio !== enunciato || i >= pezzi.length) return ok(); const u = new SpeechSynthesisUtterance(pezzi[i++].trim()); u.lang = linguaVoce(); if (voce) u.voice = voce; u.onend = u.onerror = prossimo; speechSynthesis.speak(u) }; prossimo() });
+}
+function taci() { enunciato++; if (nat) nativo("taci"); else if ("speechSynthesis" in window) speechSynthesis.cancel() }
+/** Dettatura: quello che dici finisce nel campo del messaggio, pronto da correggere e inviare. */
+let dettando = false;
+async function detta(campo, alt) {
+  if (dettando) return smettiDiAscoltare();
+  const prima = campo.value ? campo.value.replace(/\s*$/, " ") : "", b = $("#mic"); dettando = true; b?.classList.add("on"); avviso("Ti ascolto: parla, poi fermati", 2500);
+  try { const t = await ascolta(p => { campo.value = prima + p; alt() }); campo.value = prima + t; alt(); if (!t) avviso("Non ho sentito nulla") } catch (e) { avviso(e.message) } finally { dettando = false; $("#mic")?.classList.remove("on"); campo.focus() }
+}
+/** Conversazione a voce: ascolta, risponde ad alta voce e torna ad ascoltare, finché non la chiudi. */
+async function conversazione() {
+  if ($("#voce")) return; const f = document.createElement("div"); f.id = "voce"; f.innerHTML = `<div class="cer">${I.onde}</div><p id="vst" role="status"></p><p id="vtu" class="q"></p><p id="vri"></p><div class="rig"><button class="s" id="vin">Interrompi</button><button class="p" id="vch">Chiudi</button></div>`; document.body.append(f);
+  let attiva = true, fase = "", vuoti = 0, riprendi; const st = (x, y) => { fase = x; f.dataset.f = x; $("#vst").textContent = y; $("#vin").textContent = x === "pausa" ? "Riprendi" : "Interrompi"; $("#vin").hidden = x === "penso" };
+  const chiudi = () => { if (!attiva) return; attiva = false; taci(); smettiDiAscoltare(); riprendi?.(); f.remove() }; $("#vch").onclick = chiudi;
+  $("#vin").onclick = () => { if (fase === "parlo") taci(); else if (fase === "ascolto") smettiDiAscoltare(); else if (fase === "pausa") riprendi?.() };
+  try {
+    while (attiva) {
+      st("ascolto", "Ti ascolto"); $("#vtu").textContent = ""; const t = await ascolta(p => $("#vtu").textContent = p); if (!attiva) break;
+      if (!t) { if (++vuoti < 2) continue; st("pausa", "In pausa: tocca Riprendi per parlare"); await new Promise(ok => riprendi = ok); vuoti = 0; continue }
+      vuoti = 0; $("#vtu").textContent = t; $("#vri").textContent = ""; st("penso", "Penso"); const r = await invia(t, { voce: true }); if (!attiva) break;
+      if (!r) { st("pausa", "Non sono riuscita a rispondere: tocca Riprendi"); await new Promise(ok => riprendi = ok); continue }
+      $("#vri").textContent = daDire(r).slice(0, 600); st("parlo", "Rispondo"); await parla(r);
+    }
+  } catch (e) { avviso(e.message) } finally { chiudi() }
 }
 const scegliFile = (tipi, f, molti) => { const i = document.createElement("input"); i.type = "file"; i.accept = tipi; i.multiple = !!molti; i.onchange = () => prova(async () => { for (const x of i.files) await f(x) }); i.click() };
 async function invia(testo, extra = {}) {
@@ -199,7 +251,7 @@ async function invia(testo, extra = {}) {
   const [w, h] = comp.dim.split("x").map(Number), f = comp.file.map(x => x.id), e = $("#corpo .dentro");
   e.insertAdjacentHTML("beforeend", messHtml({ ruolo: "user", testo, file: f.length ? JSON.stringify(f) : null })); riempiMedia(e);
   const req = { op: "chat_invia", chat: S.conv || "", progetto: S.conv ? "" : S.pid || "", testo, compito: comp.compito, cerca: comp.cerca, ragiona: comp.ragiona, file: f, larghezza: comp.compito === "video" ? undefined : w, altezza: comp.compito === "video" ? undefined : h, secondi: comp.secondi, ...(inRete() && { modello: "@rete" }), ...extra };
-  comp.file = []; if (["modifica", "3d", "video", "immagine"].includes(comp.compito)) comp.compito = "auto"; compositore(); await ricevi(req, testo);
+  comp.file = []; if (["modifica", "3d", "video", "immagine"].includes(comp.compito)) comp.compito = "auto"; compositore(); return await ricevi(req, testo);
 }
 async function ricevi(req, originale) {
   const n = S.lista, e = $("#corpo .dentro"), q = document.createElement("div"); q.className = "mess"; q.innerHTML = '<div class="md"></div><div class="lav">Invio la richiesta</div>'; e.append(q);
@@ -225,6 +277,7 @@ async function ricevi(req, originale) {
   }
   await prova(aggiorna);
   if (n === S.lista && salvati && fine.esito === "ok" && progetto()?.mio) prova(() => autoProva(progetto()));
+  return fine.esito === "ok" ? testo : "";
 }
 
 // ---------- progetti ----------
@@ -430,7 +483,7 @@ async function abbinaLink(link) { await prova(async () => { let b; await nativo(
 
 // ---------- avvio ----------
 document.addEventListener("click", e => { const a = e.target.closest("[data-link]"); if (a) { e.preventDefault(); apriLink(a.href) } const c = e.target.closest("[data-copia]"); if (c) copia($("pre", c.closest(".cod")).textContent) });
-window.nostraIndietro = () => { if ($("#foglio")) { $("#fch").click(); return true } const d = $$("dialog[open]").pop(); if (d) { d.close(); return true } if ($("#lato").classList.contains("ap")) { chiudiMenu(); return true } if (S.vista !== "chat" || S.conv) { vai("nuova"); return true } return false };
+window.nostraIndietro = () => { if ($("#voce")) { $("#vch").click(); return true } if ($("#foglio")) { $("#fch").click(); return true } const d = $$("dialog[open]").pop(); if (d) { d.close(); return true } if ($("#lato").classList.contains("ap")) { chiudiMenu(); return true } if (S.vista !== "chat" || S.conv) { vai("nuova"); return true } return false };
 async function avvia() {
   applicaTema(); disegnaNav();
   try { await collega(); await aggiorna(); await vai("nuova") } catch (e) { pulisci(); disegnaNav(); testa("Nostra"); pagina(`<div class="vuoto"><h2>${nat ? "PC non raggiungibile" : "Nostra non è pronta"}</h2><p class="q">${esc(e.message)}</p><div class="rig" style="justify-content:center"><button class="p" id="rp">Riprova</button>${nat ? '<button class="s" id="ut">Usa il telefono</button><button class="s" id="im">Impostazioni</button>' : ""}</div></div>`); $("#rp").onclick = avvia; $("#ut")?.addEventListener("click", () => cambiaModo("telefono")); $("#im")?.addEventListener("click", () => vai("impostazioni")) }

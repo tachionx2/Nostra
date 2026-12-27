@@ -19,6 +19,11 @@ import android.os.Looper
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import android.view.View
 import android.webkit.RenderProcessGoneDetail
@@ -46,6 +51,7 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.OutputStream
+import java.util.Locale
 
 private const val SITO = "https://nostra.locale"
 
@@ -66,6 +72,84 @@ class MainActivity : ComponentActivity() {
         suFile?.onReceiveValue(molti ?: WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data)); suFile = null
     }
     private val permesso = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    // Voce: riconoscimento e sintesi sono quelli di Android.
+    private var orecchio: SpeechRecognizer? = null
+    private var fermaAscolto: (() -> Unit)? = null
+    private var bocca: TextToSpeech? = null
+    private var boccaPronta = false
+    private var suMicrofono: ((Boolean) -> Unit)? = null
+    private val microfono = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> suMicrofono?.invoke(ok); suMicrofono = null }
+
+    /** Ascolta una frase. `fine` riceve il testo capito e, se qualcosa non va, il motivo. */
+    private fun ascolta(lingua: String, parziale: (String) -> Unit, fine: (String, String) -> Unit) {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) return fine("", "Su questo telefono manca il riconoscimento vocale: installa o attiva un servizio di riconoscimento nelle impostazioni di Android")
+        fun parti(senzaRete: Boolean) {
+            fermaAscolto?.invoke()
+            val o = SpeechRecognizer.createSpeechRecognizer(this)
+            orecchio = o
+            var chiuso = false
+            var ultimo = ""
+            fun chiudi(t: String, e: String) {
+                if (chiuso) return
+                chiuso = true
+                runCatching { o.destroy() }
+                if (orecchio === o) { orecchio = null; fermaAscolto = null }
+                fine(t, e)
+            }
+            fermaAscolto = { runCatching { o.cancel() }; chiudi(ultimo, "") }
+            o.setRecognitionListener(object : RecognitionListener {
+                private fun primo(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                override fun onResults(b: Bundle?) = chiudi(primo(b).ifEmpty { ultimo }, "")
+                override fun onPartialResults(b: Bundle?) { val t = primo(b); if (t.isNotEmpty()) { ultimo = t; parziale(t) } }
+                override fun onError(e: Int) {
+                    when (e) {
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_CLIENT -> chiudi(ultimo, "")
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> chiudi("", "Per parlare serve il permesso del microfono")
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> chiudi("", "Il riconoscimento vocale è occupato: riprova tra un momento")
+                        // Senza i dati della lingua sul telefono si riprova con il servizio in rete.
+                        else -> if (senzaRete && !chiuso) { chiuso = true; runCatching { o.destroy() }; ui.post { parti(false) } }
+                            else chiudi("", if (e == SpeechRecognizer.ERROR_NETWORK || e == SpeechRecognizer.ERROR_NETWORK_TIMEOUT || e == SpeechRecognizer.ERROR_SERVER) "Il riconoscimento vocale di questo telefono richiede la rete: per usarlo senza rete scarica la lingua nelle impostazioni vocali di Android" else "Riconoscimento vocale non riuscito (errore $e)")
+                    }
+                }
+                override fun onReadyForSpeech(p: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(v: Float) {}
+                override fun onBufferReceived(b: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onEvent(t: Int, b: Bundle?) {}
+            })
+            o.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, lingua)
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, senzaRete))
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) parti(true)
+        else { suMicrofono = { ok -> if (ok) parti(true) else fine("", "Per parlare serve il permesso del microfono") }; microfono.launch(Manifest.permission.RECORD_AUDIO) }
+    }
+
+    /** Legge un testo ad alta voce. `fine` riceve il motivo se non ci riesce. */
+    private fun parla(testo: String, lingua: String, fine: (String) -> Unit) {
+        fun di() {
+            val b = bocca ?: return fine("Sintesi vocale non disponibile")
+            runCatching { b.language = Locale.forLanguageTag(lingua) }
+            // Il motore accetta testi di lunghezza limitata: si accodano pezzi brevi e conta la fine dell'ultimo.
+            val pezzi = Regex("[^.!?;:\\n]{1,300}[.!?;:\\n]*|[^.!?;:\\n]+").findAll(testo).map { it.value.trim() }.filter { it.isNotEmpty() }.toList().ifEmpty { listOf(testo.take(300)) }
+            val base = "n${System.nanoTime()}"
+            val ultimo = "$base-${pezzi.size - 1}"
+            var detto = false
+            fun basta(e: String) { if (!detto) { detto = true; fine(e) } }
+            b.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(u: String?) {}
+                override fun onDone(u: String?) { if (u == ultimo) basta("") }
+                @Deprecated("Richiesto dall'interfaccia") override fun onError(u: String?) { if (u?.startsWith(base) == true) basta("") }
+                override fun onStop(u: String?, interrotto: Boolean) { if (u?.startsWith(base) == true) basta("") }
+            })
+            b.stop()
+            pezzi.forEachIndexed { i, p -> b.speak(p, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "$base-$i") }
+        }
+        if (boccaPronta) di() else bocca = TextToSpeech(this) { st -> ui.post { boccaPronta = st == TextToSpeech.SUCCESS; if (boccaPronta) di() else fine("Su questo telefono manca la sintesi vocale: installa una voce nelle impostazioni di Android") } }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(stato: Bundle?) {
@@ -110,7 +194,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); accogli(intent) }
-    override fun onDestroy() { if (::web.isInitialized) web.destroy(); super.onDestroy() }
+    override fun onDestroy() { runCatching { orecchio?.destroy(); bocca?.shutdown() }; if (::web.isInitialized) web.destroy(); super.onDestroy() }
 
     private fun accogli(i: Intent?) {
         val l = i?.data?.takeIf { it.scheme == "nostra" }?.toString() ?: return
@@ -145,6 +229,10 @@ class MainActivity : ComponentActivity() {
             "salva_file" -> fine(try { salva(m); JSONObject() } catch (e: Exception) { JSONObject().put("errore", "Non riesco a salvare: ${e.message}") })
             "notifica" -> { notifica(m.getString("titolo"), m.getString("testo")); fine() }
             "stampa" -> { ui.post { runCatching { val n = m.optString("titolo").ifEmpty { "Nostra" }; (getSystemService(PRINT_SERVICE) as PrintManager).print(n, web.createPrintDocumentAdapter(n), PrintAttributes.Builder().build()) } }; fine() }
+            "ascolta" -> ui.post { ascolta(m.optString("lingua").ifEmpty { "it-IT" }, { p -> di(JSONObject().put("parziale", p)) }) { t, e -> fine(JSONObject().put("testo", t).put("errore", if (e.isEmpty()) JSONObject.NULL else e)) } }
+            "zitto" -> { ui.post { fermaAscolto?.invoke() }; fine() }
+            "parla" -> ui.post { parla(m.optString("testo"), m.optString("lingua").ifEmpty { "it-IT" }) { e -> fine(JSONObject().put("errore", if (e.isEmpty()) JSONObject.NULL else e)) } }
+            "taci" -> { ui.post { runCatching { bocca?.stop() } }; fine() }
             "tema" -> { ui.post { barre(m.optBoolean("scuro")) }; fine() }
             "pronta" -> { pronta = true; fine(); mandaLink(); chiediNotifiche() }
             else -> fine()

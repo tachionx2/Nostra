@@ -41,3 +41,10 @@ dialog{border:1px solid var(--riga);border-radius:18px;background:var(--fondo);c
 .idee .p,.idee .sch .p{background:var(--nostra);color:var(--su-nostra);border-color:transparent}
 
 .s.p,button.s.p{background:var(--nostra);color:var(--su-nostra);border-color:transparent}
+
+#voce{position:fixed;inset:0;z-index:45;background:var(--fondo);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;padding-bottom:calc(24px + env(safe-area-inset-bottom));text-align:center}
+#voce .cer{width:132px;height:132px;border-radius:50%;background:var(--nostra);color:var(--su-nostra);display:grid;place-items:center;transition:transform .3s,opacity .3s}#voce .cer svg{width:56px;height:56px}
+#voce[data-f=ascolto] .cer{animation:respiro 1.6s ease-in-out infinite}#voce[data-f=penso] .cer{opacity:.55}#voce[data-f=pausa] .cer{opacity:.3}
+#voce #vst{font-size:20px;font-weight:650;margin:6px 0 0}#voce #vtu{min-height:1.5em;max-width:560px}#voce #vri{max-width:560px;max-height:34vh;overflow:auto;margin:0}
+@keyframes respiro{50%{transform:scale(1.09)}}@media (prefers-reduced-motion:reduce){#voce .cer{animation:none!important}}
+#mic.on{background:var(--nostra);color:var(--su-nostra)}
