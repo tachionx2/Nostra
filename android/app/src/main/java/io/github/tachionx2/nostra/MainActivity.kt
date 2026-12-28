@@ -28,6 +28,7 @@ import android.util.Base64
 import android.view.View
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
+import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -178,6 +179,15 @@ class MainActivity : ComponentActivity() {
         }
         web.webViewClient = Pagine()
         web.webChromeClient = object : WebChromeClient() {
+            // Microfono per la pagina principale di Nostra (Whisper sul PC collegato): mai per i laboratori isolati.
+            override fun onPermissionRequest(r: PermissionRequest) {
+                val audio = r.resources.filter { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }.toTypedArray()
+                if (audio.isEmpty() || r.origin.toString().trimEnd('/') != SITO) return r.deny()
+                ui.post {
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) r.grant(audio)
+                    else { suMicrofono = { ok -> if (ok) r.grant(audio) else r.deny() }; microfono.launch(Manifest.permission.RECORD_AUDIO) }
+                }
+            }
             override fun onShowFileChooser(w: WebView, f: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
                 suFile?.onReceiveValue(null); suFile = f
                 val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(if (p.acceptTypes.joinToString(",").startsWith("image/")) "image/*" else "*/*")

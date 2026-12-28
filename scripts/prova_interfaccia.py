@@ -178,6 +178,41 @@ function main(replicad, params) { const { drawRoundedRectangle, makeCylinder } =
     g.click("#menu"); g.click("[data-v=persone]"); g.wait_for_timeout(500); g.click("[data-ag]"); g.wait_for_selector(".qr svg",timeout=15000); g.wait_for_timeout(300); g.screenshot(path="foto/s4.png")
     c2=b.new_context(viewport={"width":1280,"height":800},color_scheme="dark"); q=c2.new_page(); q.goto(url); q.wait_for_selector("#chatlista .voce"); q.click("#chatlista .voce >> nth=-1"); q.wait_for_timeout(900); q.screenshot(path="foto/s5.png")
     x=c2.new_page(); x.goto(url.split("#")[0].replace("127.0.0.1","localhost")); 
+    # Telefono collegato al PC: il ponte dell'app rifatto nel browser, con un PC gia' abbinato. Chat, progetti e riferimenti sono quelli del PC; Whisper del PC si sceglie dal telefono.
+    try:
+        G=url.split("g=")[1]
+        ct=b.new_context(viewport={"width":360,"height":780}); ct.add_init_script("""if(top===window){window.__nativi=[];try{localStorage.getItem('pc')||localStorage.setItem('pc',JSON.stringify({n:'PC di prova'}))}catch{};window.NostraNativa={onmessage:null,postMessage(t){const m=JSON.parse(t),di=x=>this.onmessage({data:JSON.stringify({id:m.id,...x})});window.__nativi.push(m.tipo+(m.tipo==='chiedi'?':'+(m.dove?'pc':'telefono')+':'+m.req.op:''));
+if(m.tipo==='ascolta')return setTimeout(()=>di({testo:'sentito da Android',fine:true}),100);
+if(m.tipo!=='chiedi')return setTimeout(()=>di({nome:'Prova',fine:true}));
+fetch('/api',{method:'POST',headers:{'x-nostra':'%s'},body:JSON.stringify(m.req)}).then(r=>r.text()).then(t=>{t.split('\\n').filter(Boolean).forEach(riga=>di({riga}));di({fine:true})})}}}"""%G)
+        t=ct.new_page(); t.on("pageerror",lambda e: err.append("JS telefono "+str(e))); t.goto(url.split("#")[0]); t.wait_for_selector("#comp textarea")
+        apri=lambda: t.evaluate("document.querySelector('#menu').click()")
+        finche(lambda: t.locator("#chatlista .voce").count()>0,"chat del PC")
+        tt=t.locator("#chatlista .voce").all_text_contents(); ok(t.locator("#dove button.ora").text_content()=="Auto" and any("garanzia" in x.lower() for x in tt),"telefono collegato: vede le chat del PC (%s, %s)"%(t.locator("#dove button").all_text_contents(),tt[:3]))
+        ok(all(":pc:" in x for x in t.evaluate("window.__nativi") if x.startswith("chiedi")),"telefono collegato: ogni richiesta va al PC")
+        t.fill("#comp textarea","Quanti mesi di garanzia?"); t.locator("#comp textarea").press("End"); t.locator("#comp textarea").press_sequentially(" @"); t.wait_for_selector("dialog[open] #lgc"); t.fill("#lgc","ricorda"); t.locator("[data-lg^=chat]").first.click(); t.wait_for_selector("#alleg .lg")
+        ok("Chat:" in t.inner_text("#alleg"),"telefono collegato: riferimento a una chat del PC scelto con la chiocciola"); t.screenshot(path="foto/t1-riferimento.png")
+        t.fill("#comp textarea","Quanto dura la garanzia?"); t.click("#inv"); t.wait_for_selector(".mess[data-t] .md >> text=Dura 24 mesi"); ok(True,"telefono collegato: la risposta usa la chat del PC collegata")
+        cid=json.loads(g.request.post(url.split("#")[0]+"api",headers={"x-nostra":G},data=json.dumps({"op":"chat_elenco"})).text().splitlines()[0])["chat"][0]["id"]; lg=json.loads(g.request.post(url.split("#")[0]+"api",headers={"x-nostra":G},data=json.dumps({"op":"legami","di":cid})).text().splitlines()[0])
+        ok(len(lg.get("legami",[]))==1,"il riferimento messo dal telefono sta sul PC (%s)"%str(lg)[:120])
+        g.reload(); g.wait_for_selector("#chatlista .voce",state="attached"); ok(g.locator(f"#chatlista [data-c='{cid}']").count()==1,"la chat fatta dal telefono compare anche sul PC")
+        # un progetto del PC: riferimenti gestiti dal telefono
+        pj=json.loads(g.request.post(url.split("#")[0]+"api",headers={"x-nostra":G},data=json.dumps({"op":"progetti"})).text().splitlines()[0])["progetti"]
+        if pj:
+            r2=json.loads(g.request.post(url.split("#")[0]+"api",headers={"x-nostra":G},data=json.dumps({"op":"legame_metti","di":pj[0]["id"],"tipo":"chat","id":cid})).text().splitlines()[0]); ok(not r2.get("errore"),"progetto del PC collegato a una chat")
+            apri(); t.click("#nav [data-v=progetti]"); t.wait_for_selector(f"[data-p='{pj[0]['id']}']"); ok(True,"telefono collegato: vede i progetti del PC")
+        # voce: predefinito Android; Whisper del PC a scelta
+        apri(); t.click("#nav [data-v=nuova]"); t.wait_for_selector("#mic"); t.click("#mic"); finche(lambda: "Android" in t.input_value("#comp textarea"),"voce Android"); ok(t.input_value("#comp textarea")=="sentito da Android","telefono collegato: di base resta il riconoscimento di Android"); t.fill("#comp textarea","")
+        apri(); t.click("#nav [data-v=modelli]"); t.wait_for_selector("#vsc"); ok(t.locator("#vsc option").all_inner_texts()==["Riconoscimento di Android","Whisper sul PC collegato (privato)"],"telefono collegato: scelta di Whisper del PC"); t.select_option("#vsc","whisper"); t.wait_for_timeout(300); t.screenshot(path="foto/t2-voce.png")
+        apri(); t.click("#nav [data-v=nuova]"); t.wait_for_selector("#mic"); n0=t.evaluate("window.__nativi.filter(x=>x==='ascolta').length"); t.click("#mic"); finche(lambda: "garanzia" in t.input_value("#comp textarea"),"trascrizione dal telefono")
+        ok(t.input_value("#comp textarea")=="Quanto dura la garanzia?" and t.evaluate("window.__nativi.filter(x=>x==='ascolta').length")==n0 and "chiedi:pc:trascrivi" in t.evaluate("window.__nativi"),"telefono collegato: dettatura con Whisper del PC, senza il riconoscimento di Android")
+        # solo telefono: niente Whisper, si torna ad Android
+        t.fill("#comp textarea",""); t.evaluate("document.querySelector('[data-m=telefono]').click()"); t.wait_for_selector("#comp textarea"); t.wait_for_timeout(800)
+        if t.locator("#mic").count():
+            t.click("#mic"); finche(lambda: "Android" in t.input_value("#comp textarea"),"voce Android da solo"); ok(True,"telefono da solo: riconoscimento di Android anche se Whisper era scelto")
+        else: ok(True,"telefono da solo: senza modello non c'e' il microfono")
+        ct.close()
+    except Exception as e: ok(False,"telefono collegato "+str(e)[:400])
     r=g.request.post(url.split("#")[0]+"api",data="{}"); ok(r.status==403,"senza gettone: rifiutato")
     b.close()
 p.terminate(); print("errori console:",[e for e in err if "127.0.0.1:47801/api" not in e][:8])
