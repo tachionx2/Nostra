@@ -1,54 +1,54 @@
 {
   "motori": {
     "llama": {
-      "versione": "b13705",
+      "versione": "b13745",
       "file": {
         "windows-x64": {
-          "nome": "llama-b13705-bin-win-vulkan-x64.zip",
-          "byte": 31191571,
-          "sha256": "5e8fbb95829dffbd599ed543f34ea520a95ac24cb42081ec3526b785ce387b73",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13705/llama-b13705-bin-win-vulkan-x64.zip"
+          "nome": "llama-b13745-bin-win-vulkan-x64.zip",
+          "byte": 31199802,
+          "sha256": "d4c99767dd53a845029bfde0ad9abfbd9e170e9c0973a3532ffb731b6da4446b",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13745/llama-b13745-bin-win-vulkan-x64.zip"
         },
         "linux-x64": {
-          "nome": "llama-b13705-bin-ubuntu-x64.tar.gz",
-          "byte": 24832066,
-          "sha256": "64bcfdbe8ceec635bfec489b96963fa1e06d05a88ef6eb2a94a60ce2348a051b",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13705/llama-b13705-bin-ubuntu-x64.tar.gz"
+          "nome": "llama-b13745-bin-ubuntu-x64.tar.gz",
+          "byte": 24848743,
+          "sha256": "faa70f6bcc7fbe3c4682aa8a584fe9a5d77d3f43d37617eb3d7c8652f7d423a3",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13745/llama-b13745-bin-ubuntu-x64.tar.gz"
         },
         "linux-x64-vulkan": {
-          "nome": "llama-b13705-bin-ubuntu-vulkan-x64.tar.gz",
-          "byte": 29523952,
-          "sha256": "294bc3eb7f6929007527202a2bec8e35c850627ff8a96f0653aa94bd5b8fde29",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13705/llama-b13705-bin-ubuntu-vulkan-x64.tar.gz"
+          "nome": "llama-b13745-bin-ubuntu-vulkan-x64.tar.gz",
+          "byte": 29542316,
+          "sha256": "e264af496760b0e2bcb02b56f63217f4a0f8052efaf44651b2fde3d0e0ea745f",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13745/llama-b13745-bin-ubuntu-vulkan-x64.tar.gz"
         },
         "android-arm64": {
-          "nome": "llama-b13705-bin-android-arm64.tar.gz",
-          "byte": 89069204,
-          "sha256": "9dc6ac20561b7d1cd051ef3d529df699a9c14af71fe2087bc0954c2c08056828",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13705/llama-b13705-bin-android-arm64.tar.gz"
+          "nome": "llama-b13745-bin-android-arm64.tar.gz",
+          "byte": 89109993,
+          "sha256": "5ebecee5a3e45a7e4c883f432a12318e20a8816a474a4f3c2491b722f168d425",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13745/llama-b13745-bin-android-arm64.tar.gz"
         }
       }
     },
     "sd": {
-      "versione": "master-1307-0a45f1e",
+      "versione": "master-1352-400a530",
       "file": {
         "windows-x64": {
-          "nome": "sd-master-0a45f1e-bin-win-vulkan-x64.zip",
-          "byte": 32977078,
-          "sha256": "c5243240d92027d2b59e835e8e863d83bfad5494b2ba551707189767ef56b8f8",
-          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1307-0a45f1e/sd-master-0a45f1e-bin-win-vulkan-x64.zip"
+          "nome": "sd-master-400a530-bin-win-vulkan-x64.zip",
+          "byte": 23999917,
+          "sha256": "8deed846e8ca3d3aff009f64bbde37b23719b9484e8fd091382640bfecce694a",
+          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1352-400a530/sd-master-400a530-bin-win-vulkan-x64.zip"
         },
         "linux-x64": {
-          "nome": "sd-master-0a45f1e-bin-Linux-Ubuntu-24.04-x86_64.zip",
-          "byte": 35524661,
-          "sha256": "f260e334c67355a7b40f97121d188c55a683cdb94571ff79c7d8b64293bf99d1",
-          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1307-0a45f1e/sd-master-0a45f1e-bin-Linux-Ubuntu-24.04-x86_64.zip"
+          "nome": "sd-master-400a530-bin-Linux-Ubuntu-24.04-x86_64.zip",
+          "byte": 35499266,
+          "sha256": "d4ea6a1a1e3d98ae55efb136ea62c1e86406547896766fc14dd75cc75e9393dd",
+          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1352-400a530/sd-master-400a530-bin-Linux-Ubuntu-24.04-x86_64.zip"
         },
         "linux-x64-vulkan": {
-          "nome": "sd-master-0a45f1e-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip",
-          "byte": 48913075,
-          "sha256": "1ad5020b26750e9002e33926f6bcf2f9b94e9c5c3c0e83c04da697ddec0c31e8",
-          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1307-0a45f1e/sd-master-0a45f1e-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip"
+          "nome": "sd-master-400a530-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip",
+          "byte": 40653433,
+          "sha256": "62a5d3f3913ec80cda499c2d2bd52e6d2e49eff6aa021dfbb2a5aa2bb8193d61",
+          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1352-400a530/sd-master-400a530-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip"
         }
       }
     },
@@ -66,6 +66,17 @@
           "byte": 715328705,
           "sha256": "5257d222a7a4becb9a125aa80b24328f91da22987777d86b312bad4ab237edae",
           "url": "https://github.com/pwilkin/trellis.cpp/releases/download/v0.8.1/trellis-cuda-linux-x64.tar.gz"
+        }
+      }
+    },
+    "whisper": {
+      "versione": "b5907",
+      "file": {
+        "windows-x64": {
+          "nome": "whisper-bin-x64.zip",
+          "byte": 9168428,
+          "sha256": "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b",
+          "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip"
         }
       }
     }
@@ -843,6 +854,72 @@
       ],
       "adatto_a": [
         "video"
+      ]
+    },
+    {
+      "id": "whisper-base",
+      "tipo": "voce",
+      "nome": "Whisper base",
+      "descrizione": "Riconoscimento vocale locale e privato: leggero e veloce, va bene per dettare",
+      "ram_gb": 4,
+      "licenza": "MIT",
+      "argomenti": [],
+      "riferimenti": false,
+      "file": [
+        {
+          "nome": "ggml-base.bin",
+          "opzione": "-m",
+          "byte": 147951465,
+          "sha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin"
+        }
+      ],
+      "adatto_a": [
+        "voce"
+      ]
+    },
+    {
+      "id": "whisper-small",
+      "tipo": "voce",
+      "nome": "Whisper small",
+      "descrizione": "Riconoscimento vocale locale e privato: più preciso, ancora veloce senza scheda video",
+      "ram_gb": 4,
+      "licenza": "MIT",
+      "argomenti": [],
+      "riferimenti": false,
+      "file": [
+        {
+          "nome": "ggml-small.bin",
+          "opzione": "-m",
+          "byte": 487601967,
+          "sha256": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.bin"
+        }
+      ],
+      "adatto_a": [
+        "voce"
+      ]
+    },
+    {
+      "id": "whisper-large-turbo",
+      "tipo": "voce",
+      "nome": "Whisper large v3 turbo",
+      "descrizione": "Riconoscimento vocale locale e privato: il più preciso, per PC veloci",
+      "ram_gb": 8,
+      "licenza": "MIT",
+      "argomenti": [],
+      "riferimenti": false,
+      "file": [
+        {
+          "nome": "ggml-large-v3-turbo-q5_0.bin",
+          "opzione": "-m",
+          "byte": 574041195,
+          "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin"
+        }
+      ],
+      "adatto_a": [
+        "voce"
       ]
     },
     {
