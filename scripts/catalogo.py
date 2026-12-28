@@ -52,7 +52,7 @@ ADATTO = {
     **{k: ["chat", "traduzione", "ricerca", "codice", "cad", "giochi"] for k in ("gpt-oss-20b", "qwen-27b", "gpt-oss-120b")},
     **{k: ["chat", "traduzione", "ricerca"] for k in ("qwen3-14b", "gemma-12b", "mistral-small-24b", "gemma-27b")},
     "qwen2.5-coder-14b": ["codice", "giochi", "cad"], "qwen2.5-coder-32b": ["codice", "giochi", "cad"],
-    "flux2-klein-9b": ["immagine", "modifica"], "flux2-klein-4b-leggero": ["immagine", "modifica"], "qwen-image-edit": ["immagine", "modifica"], "wan2.2-i2v-14b": ["video"], "wan2.2-t2v-14b": ["video"],
+    "flux2-klein-9b": ["immagine", "modifica"], "flux2-klein-4b-leggero": ["immagine", "modifica"], "whisper-base": ["voce"], "whisper-small": ["voce"], "whisper-large-turbo": ["voce"], "qwen-image-edit": ["immagine", "modifica"], "wan2.2-i2v-14b": ["video"], "wan2.2-t2v-14b": ["video"],
     "flux2-klein-4b": ["immagine", "modifica"], "z-image-turbo": ["immagine"], "wan2.2-5b": ["video"], "trellis2-4b": ["3d"],
 }
 # Immagini e video: ogni file porta l'opzione con cui va passato al motore.
@@ -99,6 +99,12 @@ VISIVI = [
       ("--t5xxl", "city96/umt5-xxl-encoder-gguf", r"umt5-xxl-encoder-Q4_K_M\.gguf"),
       ("--vae", "Comfy-Org/Wan_2.1_ComfyUI_repackaged", r"split_files/vae/wan_2\.1_vae\.safetensors")],
      ["-M", "vid_gen", "--cfg-scale", "3.5", "--sampling-method", "euler", "--steps", "10", "--high-noise-cfg-scale", "3.5", "--high-noise-sampling-method", "euler", "--high-noise-steps", "8", "--flow-shift", "3.0"], False),
+    ("whisper-base", "voce", "Whisper base", "Riconoscimento vocale locale e privato: leggero e veloce, va bene per dettare", 4, "MIT",
+     [("-m", "ggerganov/whisper.cpp", r"ggml-base\.bin")], [], False),
+    ("whisper-small", "voce", "Whisper small", "Riconoscimento vocale locale e privato: più preciso, ancora veloce senza scheda video", 4, "MIT",
+     [("-m", "ggerganov/whisper.cpp", r"ggml-small\.bin")], [], False),
+    ("whisper-large-turbo", "voce", "Whisper large v3 turbo", "Riconoscimento vocale locale e privato: il più preciso, per PC veloci", 8, "MIT",
+     [("-m", "ggerganov/whisper.cpp", r"ggml-large-v3-turbo-q5_0\.bin")], [], False),
     ("trellis2-4b", "3d", "TRELLIS.2 4B", "Da un'immagine a un modello 3D con materiali (GLB); scheda grafica da 16 GB", 16, "MIT (DINOv3: licenza Meta)",
      [("", "ilintar/trellis2-gguf", n + r"\.gguf") for n in ("birefnet", "dinov3", "ss_flow", "ss_dec", "shape_flow_512",
         "shape_flow_1024", "shape_dec", "tex_flow_512", "tex_flow_1024", "tex_dec")], [], True),
@@ -115,6 +121,7 @@ MOTORI = {
         "windows-x64": r"sd-.*bin-win-vulkan-x64\.zip",
         "linux-x64": r"sd-.*bin-Linux-Ubuntu-24\.04-x86_64\.zip"}),
     "trellis": ("pwilkin/trellis.cpp", {"windows-x64": r"trellis-vulkan-windows-x64\.zip"}),
+    "whisper": ("ggml-org/whisper.cpp", {"windows-x64": r"whisper-bin-x64\.zip"}),
 }
 
 FACOLTATIVI = {"sd": {"linux-x64-vulkan": r"sd-.*bin-Linux-Ubuntu-24\.04-x86_64-vulkan\.zip"}, "trellis": {"linux-x64": r"trellis-.*(linux|ubuntu).*\.(zip|tar\.gz)"}}
