@@ -1,31 +1,31 @@
 {
   "motori": {
     "llama": {
-      "versione": "b13745",
+      "versione": "b13751",
       "file": {
         "windows-x64": {
-          "nome": "llama-b13745-bin-win-vulkan-x64.zip",
-          "byte": 31199802,
-          "sha256": "d4c99767dd53a845029bfde0ad9abfbd9e170e9c0973a3532ffb731b6da4446b",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13745/llama-b13745-bin-win-vulkan-x64.zip"
+          "nome": "llama-b13751-bin-win-vulkan-x64.zip",
+          "byte": 31200190,
+          "sha256": "f34d777f0580c6553a7d36689059e48eca683378660fa3c3f533f607824ce004",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13751/llama-b13751-bin-win-vulkan-x64.zip"
         },
         "linux-x64": {
-          "nome": "llama-b13745-bin-ubuntu-x64.tar.gz",
-          "byte": 24848743,
-          "sha256": "faa70f6bcc7fbe3c4682aa8a584fe9a5d77d3f43d37617eb3d7c8652f7d423a3",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13745/llama-b13745-bin-ubuntu-x64.tar.gz"
+          "nome": "llama-b13751-bin-ubuntu-x64.tar.gz",
+          "byte": 24850186,
+          "sha256": "f740b64cefd0de80e83fb9075fad7be447b48fa2e68417ea1158219d8cb97f2c",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13751/llama-b13751-bin-ubuntu-x64.tar.gz"
         },
         "linux-x64-vulkan": {
-          "nome": "llama-b13745-bin-ubuntu-vulkan-x64.tar.gz",
-          "byte": 29542316,
-          "sha256": "e264af496760b0e2bcb02b56f63217f4a0f8052efaf44651b2fde3d0e0ea745f",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13745/llama-b13745-bin-ubuntu-vulkan-x64.tar.gz"
+          "nome": "llama-b13751-bin-ubuntu-vulkan-x64.tar.gz",
+          "byte": 29544477,
+          "sha256": "a503a4882ad27bff381b087f2a724fb8979d8e25a5366f31b9af992a1b564ee6",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13751/llama-b13751-bin-ubuntu-vulkan-x64.tar.gz"
         },
         "android-arm64": {
-          "nome": "llama-b13745-bin-android-arm64.tar.gz",
-          "byte": 89109993,
-          "sha256": "5ebecee5a3e45a7e4c883f432a12318e20a8816a474a4f3c2491b722f168d425",
-          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13745/llama-b13745-bin-android-arm64.tar.gz"
+          "nome": "llama-b13751-bin-android-arm64.tar.gz",
+          "byte": 89115624,
+          "sha256": "9e70e4924ba1c359849d54ae977b4b56c9bbf50ccafefdd9ef10dacca5bfc0cb",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13751/llama-b13751-bin-android-arm64.tar.gz"
         }
       }
     },
