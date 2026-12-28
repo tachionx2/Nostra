@@ -12,6 +12,9 @@ class H(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != "Bearer " + chiave:
             self.send_response(401); self.end_headers(); return
         ult = r["messages"][-1]["content"]; sis = r["messages"][0]["content"]
+        # come llama-server quando la richiesta non entra nel contesto
+        if "CONTESTOSTRETTO" in sis and len(sis) > 2600:
+            self.send_response(400); self.end_headers(); self.wfile.write(json.dumps({"error": {"code": 400, "message": "request (%d tokens) exceeds the available context size (2600 tokens), try increasing it" % len(sis)}}).encode()); return
         self.send_response(200); self.end_headers()
         if not r.get("stream"):
             self.wfile.write(json.dumps({"choices": [{"message": {"content": "optical metasurface"}}]}).encode()); return

@@ -493,4 +493,30 @@ async fn riferimenti_e_voce_locale() {
     let t = &e(json!({"op": "trascrivi", "audio": audio, "lingua": "it-IT"})).await[0];
     assert_eq!(t["testo"], "Quanto dura la garanzia?", "{t}");
     assert!(e(json!({"op": "trascrivi", "audio": "bm9u"})).await[0]["errore"].is_string());
+
+    // fonti più lunghe del contesto del modello: si accorciano e la risposta arriva lo stesso
+    let lungo = e(json!({"op": "chat_invia", "testo": format!("CONTESTOSTRETTO {}", "La garanzia del modello base dura 24 mesi dalla consegna. ".repeat(60)), "cerca": "no"})).await[0]["chat"].as_str().unwrap().to_string();
+    let v = e(json!({"op": "chat_invia", "testo": "Quanto dura la garanzia del modello base?", "cerca": "no", "legami": [{"tipo": "chat", "id": lungo}]})).await;
+    assert_eq!(v.last().unwrap()["esito"], "ok", "{:?}", v.last());
+    assert!(v.iter().any(|x| x["avviso"].as_str().is_some_and(|a| a.contains("ne leggo una parte"))), "{v:?}");
+
+    // telefono collegato al PC: riferimenti e Whisper passano dal collegamento vero, sulle chat del PC
+    let ep = rete::apri(&[9; 32], "diretta", None, Some(0)).await.unwrap();
+    let porta = ep.bound_sockets().iter().find(|s| s.is_ipv4()).unwrap().port();
+    let ind = EndpointAddr::new(ep.id()).with_ip_addr(([127, 0, 0, 1], porta).into());
+    *c.rete.write().unwrap() = json!({"a": ind, "m": "diretta", "r": null});
+    tokio::spawn(rete::servi(ep, c.clone()));
+    let link = e(json!({"op": "invito_crea", "utente": chi.id})).await[0]["link"].as_str().unwrap().to_string();
+    let codice = rete::leggi_biglietto(&link).unwrap()["c"].as_str().unwrap().to_string();
+    let tel = Tel::nuovo(&link).await;
+    let ab = tel.di(json!({"op": "abbina", "codice": codice, "nome": "Telefono di prova"})).await;
+    assert!(ab[0]["errore"].is_null(), "{ab:?}");
+    let v = tel.di(json!({"op": "chat_invia", "testo": "Quanto dura la garanzia?", "cerca": "no", "legami": [{"tipo": "chat", "id": a}]})).await;
+    assert!(testo(&v).contains("24 mesi"), "dal telefono, con riferimento a una chat del PC: {}", testo(&v));
+    let dal_tel = v[0]["chat"].as_str().unwrap().to_string();
+    assert_eq!(e(json!({"op": "legami", "di": dal_tel})).await[0]["legami"][0]["id"], a, "il riferimento messo dal telefono si vede dal PC");
+    assert!(tel.di(json!({"op": "legame_togli", "di": dal_tel, "id": a})).await[0]["legami"].as_array().unwrap().is_empty());
+    assert_eq!(tel.di(json!({"op": "legame_metti", "di": bb, "tipo": "chat", "id": dal_tel})).await[0]["legami"].as_array().unwrap().len(), e(json!({"op": "legami", "di": bb})).await[0]["legami"].as_array().unwrap().len());
+    assert_eq!(tel.di(json!({"op": "voce_locale"})).await[0]["pronta"], true);
+    assert_eq!(tel.di(json!({"op": "trascrivi", "audio": audio, "lingua": "it-IT"})).await[0]["testo"], "Quanto dura la garanzia?");
 }

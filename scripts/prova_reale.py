@@ -57,6 +57,13 @@ try:
     # sintesi per trasferire un progetto, scritta da un modello vero
     pr = api("progetti")[0]["progetti"]; v = api("sintesi", tipo="progetto", id=pr[-1]["id"]); idf = next(x["file"] for x in v if "file" in x)
     doc = b"".join(base64.b64decode(x["b"]) for x in api("file_leggi", id=idf) if "b" in x).decode(); print("SINTESI", len(doc.split()), "parole,", doc.count("\n## "), "sezioni |", doc[:500].replace("\n", " "))
+    # Riferimenti incrociati con il modello vero: una chat nuova risponde usando un'altra chat collegata. Informativo: dipende dal modello.
+    try:
+        ca = api('chat_invia', testo='Prendi nota: il codice del cancello è 4729 e il custode si chiama Ottavio.', cerca='no')[0]['chat']
+        vr = api('chat_invia', testo='Qual è il codice del cancello di cui parlo nella chat collegata?', cerca='no', legami=[{'tipo': 'chat', 'id': ca}]); tr = testo(vr)
+        print('RIFERIMENTO', '4729' in tr, '|', tr[:200].replace('\n', ' '))
+        if '4729' not in tr: print('::warning::Il modello piccolo non ha usato la chat collegata')
+    except Exception as e: print('::warning::Prova dei riferimenti non riuscita:', str(e)[:200])
     assert doc.startswith("# Sintesi per il trasferimento") and doc.count("\n## ") >= 3 and len(doc.split()) > 60, "sintesi incompleta"
     assert "## Scopo" in doc and "## Goal" not in doc, "la sintesi non è in italiano"
     print("consigliati:", api("modelli_consigliati")[0])
