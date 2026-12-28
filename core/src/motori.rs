@@ -116,6 +116,7 @@ pub fn repo_motore(m: &str) -> Option<&'static str> {
         "llama" => "ggml-org/llama.cpp",
         "sd" => "leejet/stable-diffusion.cpp",
         "trellis" => "pwilkin/trellis.cpp",
+        "whisper" => "ggml-org/whisper.cpp",
         _ => return None,
     })
 }
@@ -123,6 +124,7 @@ fn programma(m: &str) -> &'static str {
     match m {
         "llama" => "llama-server",
         "sd" => "sd-cli",
+        "whisper" => "whisper-cli",
         _ => "trellis-cli",
     }
 }
@@ -257,6 +259,11 @@ impl Motori {
         }
         // Sul telefono il motore di immagini, se l'app lo contiene, sta accanto a quello di testo.
         if m == "sd" { if let Some(f) = self.fisso.as_ref().map(|f| f.with_file_name("libsd-cli.so")).filter(|f| f.exists()) { return Some(f) } }
+        // Il riconoscimento vocale locale: su Linux il programma è nel pacchetto, accanto a Nostra; nelle prove è sostitutivo.
+        if m == "whisper" {
+            if let Some(f) = std::env::var_os("NOSTRA_WHISPER") { return Some(f.into()) }
+            if let Some(f) = std::env::current_exe().ok().and_then(|e| std::fs::canonicalize(e).ok()).map(|e| e.with_file_name(format!("whisper-cli{}", std::env::consts::EXE_SUFFIX))).filter(|f| f.exists()) { return Some(f) }
+        }
         // Per le prove: un motore di immagini e video sostitutivo.
         if m == "sd" { if let Some(f) = std::env::var_os("NOSTRA_SD") { return Some(f.into()) } }
         let v = self.versioni(m);
@@ -470,7 +477,7 @@ async fn leggi(r: impl tokio::io::AsyncRead + Unpin, tx: tokio::sync::mpsc::Unbo
     }
 }
 
-fn comando(exe: &Path) -> Command {
+pub fn comando(exe: &Path) -> Command {
     let mut c = Command::new(exe);
     let d = exe.parent().unwrap();
     c.current_dir(d).kill_on_drop(true).stdin(Stdio::null());

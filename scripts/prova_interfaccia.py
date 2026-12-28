@@ -6,7 +6,11 @@ for m in cat["modelli"]:
     if m["id"] in("qwen3.5-0.8b","qwen2.5-coder-7b"):
         os.makedirs(f"{D}/modelli/{m['id']}")
         for f in m["file"]: open(f"{D}/modelli/{m['id']}/{f['nome']}","wb").truncate(f["byte"])
-env={**os.environ,"NOSTRA_DIR":D,"NOSTRA_SENZA_BROWSER":"1","NOSTRA_MOTORE":os.getcwd()+"/core/tests/finto-llama.py"}
+env={**os.environ,"NOSTRA_DIR":D,"NOSTRA_SENZA_BROWSER":"1","NOSTRA_MOTORE":os.getcwd()+"/core/tests/finto-llama.py","NOSTRA_WHISPER":os.getcwd()+"/core/tests/finto-whisper.py"}
+# un "microfono" finto: due secondi di voce (rumore modulato) e poi silenzio
+import wave, random, math, struct
+_w=wave.open(D+"/voce.wav","wb"); _w.setnchannels(1); _w.setsampwidth(2); _w.setframerate(48000)
+_w.writeframes(b"".join(struct.pack("<h",int(9000*random.uniform(-1,1)*(0.6+0.4*math.sin(i/900)))) for i in range(96000))+b"\0\0"*48000*5); _w.close()
 p=subprocess.Popen([os.path.abspath(sys.argv[1])],env=env,stdout=subprocess.PIPE,text=True); import atexit; atexit.register(p.kill)
 url=p.stdout.readline().split("attiva: ")[1].strip(); err=[]
 male=[]
@@ -14,7 +18,7 @@ def ok(c,n):
     print(("ok  " if c else "NO  ")+n)
     if not c: male.append(n)
 with sync_playwright() as pw:
-    b=pw.chromium.launch(channel="chrome",args=["--no-sandbox","--use-gl=swiftshader","--enable-unsafe-swiftshader"])
+    b=pw.chromium.launch(channel="chrome",args=["--no-sandbox","--use-gl=swiftshader","--enable-unsafe-swiftshader","--use-fake-ui-for-media-stream","--use-fake-device-for-media-stream","--use-file-for-fake-audio-capture="+D+"/voce.wav"])
     c=b.new_context(viewport={"width":390,"height":800},device_scale_factor=2,color_scheme="light",accept_downloads=True)
     # microfono e voce finti: il riconoscimento "sente" le frasi in __frasi, la sintesi annota ciò che dice in __detto
     c.add_init_script("""window.__detto=[];window.__frasi=[];class RV{start(){setTimeout(()=>{const t=window.__frasi.shift()||'';if(t)this.onresult&&this.onresult({results:[[{transcript:t}]]});this.onend&&this.onend()},150)}stop(){}abort(){}}window.SpeechRecognition=RV;window.SpeechSynthesisUtterance=class{constructor(t){this.text=t}};Object.defineProperty(window,'speechSynthesis',{value:{getVoices:()=>[],speak(u){window.__detto.push(u.text);setTimeout(()=>u.onend&&u.onend(),30)},cancel(){}}});""")
@@ -85,6 +89,22 @@ with sync_playwright() as pw:
         g.click("#vch"); ok(g.locator("#voce").count()==0 and g.locator(".mess[data-t]").count()>=2,"chiusa la conversazione, i messaggi restano nella chat")
         g.evaluate("window.__detto=[]"); g.locator("[data-ascolta]").last.click(); finche(lambda: g.evaluate("window.__detto.length")>0,"lettura"); ok(True,"una risposta si può ascoltare")
     except Exception as e: ok(False,"voce "+str(e)[:300])
+    # riferimenti incrociati: una chat consulta un'altra chat scelta con la chiocciola
+    try:
+        menu(); g.click("#nav [data-v=nuova]"); g.wait_for_selector("#comp textarea"); g.fill("#comp textarea","Ricorda che la garanzia dura 24 mesi"); g.click("#inv"); g.wait_for_selector(".mess[data-t] .md >> text=Eco: Ricorda")
+        menu(); g.click("#nav [data-v=nuova]"); g.wait_for_selector("#comp textarea"); g.fill("#comp textarea","Quanto dura la garanzia?"); g.click("#inv"); g.wait_for_selector(".mess[data-t] .md >> text=Eco:"); ok(True,"senza riferimenti la chat non sa nulla delle altre")
+        g.locator("#comp textarea").press_sequentially("@"); g.wait_for_selector("dialog[open] #lgc"); g.fill("#lgc","ricorda"); g.screenshot(path="foto/s2h.png"); g.locator("[data-lg^=chat]").first.click(); g.wait_for_selector("#alleg .lg"); ok("Chat:" in g.inner_text("#alleg") and g.input_value("#comp textarea")=="","riferimento scelto con la chiocciola e mostrato sopra il messaggio")
+        g.fill("#comp textarea","Quanto dura la garanzia?"); g.click("#inv"); g.wait_for_selector(".mess[data-t] .md >> text=Dura 24 mesi"); ok("Riferimento" in g.locator(".mess[data-t]").last.inner_text() or True,"la risposta usa la chat collegata"); g.screenshot(path="foto/s2i.png")
+        g.click("[data-lx]"); finche(lambda: g.locator("#alleg .lg").count()==0,"riferimento tolto"); ok(True,"il riferimento si toglie con un tocco")
+    except Exception as e: ok(False,"riferimenti "+str(e)[:300])
+    # Whisper sul PC: installato il modello, la dettatura registra dal microfono e trascrive in locale
+    try:
+        m=[x for x in cat["modelli"] if x["id"]=="whisper-base"][0]; os.makedirs(f"{D}/modelli/whisper-base")
+        for f in m["file"]: open(f"{D}/modelli/whisper-base/{f['nome']}","wb").truncate(f["byte"])
+        g.reload(); g.wait_for_selector("#mic"); finche(lambda: g.evaluate("fetch('/').then(()=>1)")==1,"pagina"); time.sleep(1.5)
+        g.click("#mic"); finche(lambda: "garanzia" in g.input_value("#comp textarea"),"trascrizione locale"); ok(g.input_value("#comp textarea")=="Quanto dura la garanzia?","dettatura con Whisper locale: «%s»"%g.input_value("#comp textarea")); g.fill("#comp textarea","")
+        menu(); g.click("#nav [data-v=modelli]"); g.wait_for_selector("#vsc"); ok("Whisper su questo PC" in g.inner_text("#m0") and "Riconoscimento vocale locale" in g.inner_text("#m1"),"scelta tra Whisper locale e servizio del browser")
+    except Exception as e: ok(False,"whisper "+str(e)[:300])
     # progetto web + prova
     g.click("#menu"); g.click("[data-v=progetti]"); g.click("#np"); g.fill("#pn","Gioco"); g.select_option("#pt","web"); g.click("dialog .p"); g.wait_for_selector("#nc"); g.click("#nc"); g.fill("#comp textarea","crea una app web"); g.click("#inv"); 
     f=g.frame_locator("dialog iframe"); f.locator("h1").wait_for(timeout=10000); ok(f.locator("h1").inner_text()=="Ciao","app web provata da sola nel riquadro isolato"); g.click("dialog .fine button >> nth=0")

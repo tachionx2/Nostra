@@ -47,7 +47,9 @@ jobs:
       - run: python scripts/icona.py server/nostra.ico
       - run: cargo build --release -p nostra-server
         env: { RUSTFLAGS: "-C target-feature=+crt-static" }
+      - run: curl -sSfL -o jfk.wav https://github.com/ggml-org/whisper.cpp/raw/master/samples/jfk.wav
       - run: python scripts/prova_reale.py target/release/Nostra.exe
+        env: { PROVA_VOCE: jfk.wav }
         env: { PYTHONUTF8: "1" }
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: target/release/Nostra.exe }
@@ -167,12 +169,21 @@ jobs:
           target/release/Nostra > avvio.log 2>&1 & sleep 6
           curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://127.0.0.1:47801/ | grep -E "^(200|401|403)$"
           ldd target/release/Nostra | grep -i "not found" && exit 1; objdump -T target/release/Nostra | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+      - name: Riconoscimento vocale locale per Linux (Whisper), costruito e provato con una registrazione vera
+        run: |
+          pkill Nostra || true
+          V=$(python3 -c "import json;print(json.load(open('core/catalogo.json'))['motori']['whisper']['versione'])")
+          git clone --depth 1 --branch "$V" https://github.com/ggml-org/whisper.cpp "$RUNNER_TEMP/wh" || git clone --depth 1 https://github.com/ggml-org/whisper.cpp "$RUNNER_TEMP/wh"
+          cmake -S "$RUNNER_TEMP/wh" -B "$RUNNER_TEMP/wh/b" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF -DWHISPER_BUILD_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/wh/b" -j4 --target whisper-cli
+          cp "$RUNNER_TEMP/wh/b/bin/whisper-cli" target/release/whisper-cli; strip target/release/whisper-cli; ldd target/release/whisper-cli | grep -i "not found" && exit 1
+          NOSTRA_DIR="$RUNNER_TEMP/nw" PROVA_VOCE="$RUNNER_TEMP/wh/samples/jfk.wav" PROVA_VOCE_SOLA=1 timeout 900 python3 scripts/prova_reale.py target/release/Nostra
       - name: Motore di testo con Vulkan (scheda video simulata), solo informativo
         continue-on-error: true
         run: |
           pkill Nostra || true; sudo apt-get update -q && sudo apt-get install -yq libvulkan1 mesa-vulkan-drivers
           env -u NOSTRA_SENZA_VULKAN NOSTRA_DIR="$RUNNER_TEMP/nv" PROVA_BREVE=1 timeout 1500 python3 scripts/prova_reale.py target/release/Nostra; ls "$RUNNER_TEMP/nv/motori/llama"/* | head -5
-      - run: mkdir Nostra-Linux && cp target/release/Nostra linux/installa.sh linux/LEGGIMI.txt Nostra-Linux/ && chmod +x Nostra-Linux/Nostra && tar czf Nostra-Linux.tar.gz Nostra-Linux
+      - run: mkdir Nostra-Linux && cp target/release/Nostra target/release/whisper-cli linux/installa.sh linux/LEGGIMI.txt Nostra-Linux/ && chmod +x Nostra-Linux/Nostra Nostra-Linux/whisper-cli && tar czf Nostra-Linux.tar.gz Nostra-Linux
       - uses: actions/upload-artifact@v4
         with: { name: linux, path: Nostra-Linux.tar.gz }
 

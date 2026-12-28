@@ -6,6 +6,8 @@ DEST="$HOME/.local/share/nostra"
 mkdir -p "$DEST" "$HOME/.local/share/applications" "$HOME/.local/bin"
 cp "$QUI/Nostra" "$DEST/Nostra"
 chmod +x "$DEST/Nostra"
+# Il riconoscimento vocale locale (Whisper) sta accanto a Nostra.
+if [ -f "$QUI/whisper-cli" ]; then cp "$QUI/whisper-cli" "$DEST/whisper-cli"; chmod +x "$DEST/whisper-cli"; fi
 ln -sf "$DEST/Nostra" "$HOME/.local/bin/nostra"
 cat > "$HOME/.local/share/applications/nostra.desktop" <<FINE
 [Desktop Entry]

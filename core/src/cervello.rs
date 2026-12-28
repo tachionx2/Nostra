@@ -274,7 +274,7 @@ impl Cervello {
             static TURNO: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
             let _turno = TURNO.lock().await;
             ensure!(!st.annulla.load(Ordering::Relaxed), "annullato");
-            let motore = match m.tipo.as_str() { "testo" => "llama", "3d" => "trellis", _ => "sd" };
+            let motore = match m.tipo.as_str() { "testo" => "llama", "3d" => "trellis", "voce" => "whisper", _ => "sd" };
             if me.motori.eseguibile(motore).is_none() {
                 let c = me.cat.read().unwrap().motori.get(motore).cloned().ok_or_else(|| anyhow!("motore non disponibile"))?;
                 me.motori.installa_motore(motore, &c, &st).await?;
@@ -379,6 +379,50 @@ impl Cervello {
                 ok()
             }
             "riposti" => Ok(Esito::Uno(self.riposti(chi)?)),
+            // Riconoscimento vocale locale: l'audio resta su questo PC.
+            "voce_locale" => {
+                let c = self.catalogo();
+                let m = c.modelli.iter().filter(|m| m.tipo == "voce" && self.motori.installato(m)).max_by_key(|m| m.byte());
+                Ok(Esito::Uno(json!({"pronta": m.is_some() && self.motori.eseguibile("whisper").is_some(), "modello": m.map(|m| m.nome.clone()), "disponibile": !self.op.telefono && c.modelli.iter().any(|m| m.tipo == "voce")})))
+            }
+            "trascrivi" => {
+                ensure!(!self.op.telefono, "sul telefono si usa il riconoscimento vocale di Android");
+                let c = self.catalogo();
+                let m = c.modelli.iter().filter(|m| m.tipo == "voce" && self.motori.installato(m)).max_by_key(|m| m.byte()).cloned().context("per il riconoscimento vocale locale installa un modello Whisper dalla pagina Modelli")?;
+                let exe = self.motori.eseguibile("whisper").context("il motore di riconoscimento vocale non è installato")?;
+                let audio = codice::da_b64(s(&r, "audio")).context("audio non valido")?;
+                ensure!(audio.len() > 44 && audio.len() < 40_000_000 && audio.starts_with(b"RIFF"), "audio non valido");
+                let wav = self.op.dir.join("tmp").join(format!("voce-{}.wav", casuale(6)));
+                std::fs::create_dir_all(wav.parent().unwrap())?;
+                tokio::fs::write(&wav, &audio).await?;
+                let lingua: String = s(&r, "lingua").chars().take(2).filter(|c| c.is_ascii_lowercase()).collect();
+                let mut cmd = crate::motori::comando(&exe);
+                cmd.arg("-m").arg(self.motori.dir_modello(&m.id).join(&m.file[0].nome)).arg("-f").arg(&wav).args(["-l", if lingua.len() == 2 { &lingua } else { "auto" }, "-nt", "-np"]).args(&m.argomenti);
+                cmd.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).kill_on_drop(true);
+                let o = tokio::time::timeout(Duration::from_secs(180), cmd.output()).await;
+                let _ = std::fs::remove_file(&wav);
+                let o = o.map_err(|_| anyhow!("il riconoscimento vocale ha impiegato troppo tempo"))?.context("avvio del riconoscimento vocale")?;
+                ensure!(o.status.success(), "riconoscimento vocale non riuscito: {}", String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("").chars().take(200).collect::<String>());
+                // Whisper annota rumori e silenzi tra parentesi: non sono parole dette.
+                let t = String::from_utf8_lossy(&o.stdout).lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+                let t = regex::Regex::new(r"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*").unwrap().replace_all(&t, " ").split_whitespace().collect::<Vec<_>>().join(" ");
+                Ok(Esito::Uno(json!({"testo": t, "modello": m.nome})))
+            }
+            // Riferimenti incrociati: una chat o un progetto può attingere ad altre chat e ad altri progetti.
+            "legami" => {
+                self.legame_permesso(chi, s(&r, "di"))?;
+                Ok(Esito::Uno(json!({"legami": self.legami(chi, s(&r, "di"))})))
+            }
+            "legame_metti" => {
+                self.legame_permesso(chi, s(&r, "di"))?;
+                self.legame_metti(chi, s(&r, "di"), s(&r, "tipo"), s(&r, "id"))?;
+                Ok(Esito::Uno(json!({"legami": self.legami(chi, s(&r, "di"))})))
+            }
+            "legame_togli" => {
+                self.legame_permesso(chi, s(&r, "di"))?;
+                self.db.fai("DELETE FROM legami WHERE di=? AND id=?", &[&s(&r, "di"), &s(&r, "id")])?;
+                Ok(Esito::Uno(json!({"legami": self.legami(chi, s(&r, "di"))})))
+            }
             "ripristina" => {
                 if s(&r, "tipo") == "progetto" { self.progetto(chi, s(&r, "id"), true)?; } else { self.conversazione(chi, s(&r, "id"))?; }
                 self.stato_metti(if s(&r, "tipo") == "progetto" { "progetto" } else { "chat" }, s(&r, "id"), "")?;
@@ -717,7 +761,7 @@ impl Cervello {
             "motori" => {
                 let sc = self.scarichi.lock().unwrap();
                 let c = self.cat.read().unwrap();
-                let v: Vec<Value> = [("llama", "Testo e codice"), ("sd", "Immagini e video"), ("trellis", "3D")].iter().filter(|(m, _)| c.motori.get(*m).is_some_and(|x| crate::motori::file_sistema(x).is_some())).map(|(m, n)| json!({
+                let v: Vec<Value> = [("llama", "Testo e codice"), ("sd", "Immagini e video"), ("trellis", "3D"), ("whisper", "Riconoscimento vocale")].iter().filter(|(m, _)| c.motori.get(*m).is_some_and(|x| crate::motori::file_sistema(x).is_some())).map(|(m, n)| json!({
                     "id": m, "nome": n, "versioni": self.motori.versioni(m), "fornito": self.motori.fisso.is_some(), "repo": repo_motore(m),
                     "scarico": sc.get(&format!("motore.{m}")).map(|x| json!({"fatto": x.fatto.load(Ordering::Relaxed), "totale": x.totale.load(Ordering::Relaxed), "errore": *x.errore.lock().unwrap()}))})).collect();
                 Ok(Esito::Uno(json!({"motori": v})))
@@ -1080,6 +1124,8 @@ impl Cervello {
             } else if let Some(p) = &automatico {
                 self.db.fai("UPDATE conversazioni SET progetto=? WHERE id=?", &[&s(p, "id"), &id])?;
             }
+            // I riferimenti scelti scrivendo in una chat nuova si fissano adesso che la chat esiste.
+            for x in r["legami"].as_array().into_iter().flatten().take(8) { let _ = self.legame_metti(chi, &id, s(x, "tipo"), s(x, "id")); }
             self.db.fai("INSERT INTO messaggi(conv,ruolo,testo,file,creato) VALUES(?,'user',?,?,?)", &[&id, &testo, &(!rif.is_empty()).then(|| json!(rif).to_string()), &adesso()])?;
             self.db.fai("UPDATE conversazioni SET aggiornato=? WHERE id=?", &[&adesso(), &id])?;
             self.db.metti("INSERT INTO messaggi(conv,ruolo,testo,stato,modello,creato) VALUES(?,'assistant','','in_corso',?,?)", &[&id, &m.nome, &adesso()])
@@ -1245,6 +1291,13 @@ impl Cervello {
             sis += " Traduci in modo fedele e naturale, mantenendo formattazione, nomi e numeri. Restituisci solo la traduzione, salvo richiesta diversa.";
         } else if compito == "scienza" {
             sis += " Spiega le ipotesi, le equazioni e le unità di misura (SI). Non fare a mente calcoli lunghi: proponi un progetto di tipo Scienza, che esegue davvero il calcolo.";
+        }
+        // Riferimenti incrociati: i brani utili delle chat e dei progetti collegati entrano tra le fonti.
+        let collegati = self.brani_dei_legami(chi, conv, prog.map(|p| s(p, "id")), testo, m.contesto as usize);
+        if !collegati.is_empty() {
+            v.di(json!({"stato": format!("consulto {}", collegati.iter().map(|x| s(x, "titolo").to_string()).collect::<Vec<_>>().join(", "))}));
+            sis += " Tra le fonti ci sono brani di altre chat o progetti dell'utente, indicati come Riferimento: usali quando la domanda li riguarda e cita la fonte.";
+            elenco.extend(collegati);
         }
         for (n, t) in &carte {
             let spazio = (m.contesto as usize * 3 / 2) / carte.len().max(1);

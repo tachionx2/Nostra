@@ -29,6 +29,7 @@ impl Cervello {
         self.ferma(id);
         self.db.fai("DELETE FROM conversazioni WHERE id=?", &[&id])?;
         self.db.fai("DELETE FROM stati WHERE tipo='chat' AND id=?", &[&id])?;
+        self.db.fai("DELETE FROM legami WHERE di=?1 OR id=?1", &[&id])?;
         Ok(())
     }
 
@@ -37,6 +38,7 @@ impl Cervello {
         self.db.fai("DELETE FROM brani WHERE progetto=?", &[&id])?;
         self.db.fai("DELETE FROM progetti WHERE id=?", &[&id])?;
         self.db.fai("DELETE FROM stati WHERE tipo='progetto' AND id=?", &[&id])?;
+        self.db.fai("DELETE FROM legami WHERE di=?1 OR id=?1", &[&id])?;
         if id.len() == 16 && id.chars().all(|c| c.is_ascii_hexdigit()) {
             self.ferma(id);
             let _ = std::fs::remove_dir_all(self.op.dir.join("officina").join(id));
@@ -112,6 +114,53 @@ impl Cervello {
             for c in &chat { t += &format!("\n{}", self.chat_in_testo(c, "###")?); }
         }
         Ok(t)
+    }
+
+    /// Chi può mettere riferimenti su `di`: il proprietario della chat o del progetto.
+    pub(super) fn legame_permesso(&self, chi: &Chi, di: &str) -> Result<()> {
+        if self.conversazione(chi, di).is_ok() { return Ok(()) }
+        self.progetto(chi, di, true).map(|_| ())
+    }
+
+    pub(super) fn legame_metti(&self, chi: &Chi, di: &str, tipo: &str, id: &str) -> Result<()> {
+        ensure!(di != id, "una chat o un progetto non può fare riferimento a se stesso");
+        if tipo == "progetto" { self.progetto(chi, id, false)?; } else { self.conversazione(chi, id)?; }
+        ensure!(self.db.righe("SELECT id FROM legami WHERE di=?", &[&di])?.len() < 8, "si possono collegare al massimo 8 riferimenti");
+        self.db.fai("INSERT OR IGNORE INTO legami(di,tipo,id,creato) VALUES(?,?,?,?)", &[&di, &(if tipo == "progetto" { "progetto" } else { "chat" }), &id, &adesso()])?;
+        Ok(())
+    }
+
+    /// I riferimenti di una chat o di un progetto, solo quelli che esistono ancora e che l'utente può leggere.
+    pub(super) fn legami(&self, chi: &Chi, di: &str) -> Vec<Value> {
+        self.db.righe("SELECT tipo, id FROM legami WHERE di=? ORDER BY creato", &[&di]).unwrap_or_default().into_iter().filter_map(|x| {
+            if self.db.riga("SELECT 1 AS x FROM stati WHERE id=? AND stato='cestino'", &[&s(&x, "id")]).ok()?.is_some() { return None }
+            let nome = if s(&x, "tipo") == "progetto" { s(&self.progetto(chi, s(&x, "id"), false).ok()?, "nome").to_string() } else { s(&self.conversazione(chi, s(&x, "id")).ok()?, "titolo").to_string() };
+            Some(json!({"tipo": x["tipo"], "id": x["id"], "nome": nome}))
+        }).collect()
+    }
+
+    /// Dai riferimenti di una chat (e del suo progetto) i brani più utili per la domanda, entro `spazio` caratteri in tutto.
+    pub(super) fn brani_dei_legami(&self, chi: &Chi, conv: &str, prog: Option<&str>, domanda: &str, spazio: usize) -> Vec<Value> {
+        let mut l = self.legami(chi, conv);
+        if let Some(p) = prog { for x in self.legami(chi, p) { if !l.iter().any(|y| y["id"] == x["id"]) && s(&x, "id") != conv { l.push(x) } } }
+        if l.is_empty() { return vec![] }
+        let chiavi: Vec<String> = domanda.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|p| p.chars().count() > 3).map(String::from).collect();
+        let quota = (spazio / l.len()).max(1200);
+        l.iter().filter_map(|x| {
+            let progetto = s(x, "tipo") == "progetto";
+            let testo = if progetto { self.progetto_in_testo(chi, &self.progetto(chi, s(x, "id"), false).ok()?).ok()? } else { self.chat_in_testo(&self.conversazione(chi, s(x, "id")).ok()?, "#").ok()? };
+            let pezzi = blocchi(&testo, 1100);
+            // Si tengono i brani che parlano della domanda; se nessuno ne parla, l'inizio e la fine, che dicono di che lavoro si tratta e come è finito.
+            let mut voti: Vec<(usize, usize)> = pezzi.iter().enumerate().map(|(i, b)| { let b = b.to_lowercase(); (chiavi.iter().filter(|k| b.contains(k.as_str())).count(), i) }).collect();
+            let mut scelti: Vec<usize> = vec![];
+            let mut usati = 0;
+            if voti.iter().all(|v| v.0 == 0) { let n = pezzi.len(); voti = (0..n).map(|i| (n - i.min(n - 1 - i), i)).collect(); }
+            voti.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+            for (_, i) in voti { if usati + pezzi[i].len() > quota && !scelti.is_empty() { continue } usati += pezzi[i].len(); scelti.push(i); if usati >= quota { break } }
+            scelti.sort();
+            let corpo = scelti.iter().map(|i| pezzi[*i].as_str()).collect::<Vec<_>>().join("\n[...]\n");
+            Some(json!({"titolo": format!("{} «{}»", if progetto { "Progetto" } else { "Chat" }, s(x, "nome")), "url": "", "origine": "Riferimento", "testo": corpo.chars().take(quota + 400).collect::<String>()}))
+        }).collect()
     }
 
     /// La sintesi per trasferire il lavoro: il modello legge tutto a pezzi, prende appunti e li fonde in un documento.

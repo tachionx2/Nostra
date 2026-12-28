@@ -433,3 +433,64 @@ async fn ordine_e_trasferimento() {
     e(json!({"op": "progetto_elimina", "id": p, "definitivo": true})).await;
     assert!(e(json!({"op": "chat_leggi", "id": c1})).await[0]["errore"].is_string() && e(json!({"op": "riposti"})).await[0]["progetti"].as_array().unwrap().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn riferimenti_e_voce_locale() {
+    let b = banco();
+    let c = &b.c;
+    let chi = c.proprietario().unwrap();
+    let e = |r: Value| { let (c, chi) = (c.clone(), chi.clone()); async move { match c.esegui(&chi, r).await { Ok(x) => tutto(x).await, Err(e) => vec![json!({"errore": e.to_string()})] } } };
+    // una chat con un fatto, e un progetto con un documento
+    let a = e(json!({"op": "chat_invia", "testo": "Ricorda: la garanzia dura 24 mesi dalla consegna.", "cerca": "no"})).await[0]["chat"].as_str().unwrap().to_string();
+    let p = e(json!({"op": "progetto_salva", "nome": "Listino", "istruzioni": ""})).await[0]["id"].as_str().unwrap().to_string();
+    e(json!({"op": "documento_aggiungi", "progetto": p, "nome": "Prezzi", "testo": "Il modello base costa 300 euro. La garanzia dura 24 mesi."})).await;
+    // senza riferimenti un'altra chat non ne sa nulla
+    let v = e(json!({"op": "chat_invia", "testo": "Quanto dura la garanzia?", "cerca": "no"})).await;
+    assert!(testo(&v).starts_with("Eco:"), "{}", testo(&v));
+    let bb = v[0]["chat"].as_str().unwrap().to_string();
+    // collegata la prima chat, la risposta la usa e la cita
+    let l = &e(json!({"op": "legame_metti", "di": bb, "tipo": "chat", "id": a})).await[0];
+    assert_eq!(l["legami"][0]["nome"].as_str().unwrap().chars().take(7).collect::<String>(), "Ricorda", "{l}");
+    let v = e(json!({"op": "chat_invia", "chat": bb, "testo": "Quanto dura la garanzia?", "cerca": "no"})).await;
+    assert_eq!(testo(&v), "Dura 24 mesi [1].");
+    let f = v.iter().find_map(|x| x["fonti"].as_array()).unwrap();
+    assert!(f[0]["origine"] == "Riferimento" && f[0]["titolo"].as_str().unwrap().starts_with("Chat «Ricorda"), "{f:?}");
+    assert!(v.iter().any(|x| x["stato"].as_str().is_some_and(|s| s.starts_with("consulto Chat «"))));
+    // una chat nuova nasce già con il riferimento a un progetto
+    let v = e(json!({"op": "chat_invia", "testo": "Quanto dura la garanzia?", "cerca": "no", "legami": [{"tipo": "progetto", "id": p}]})).await;
+    assert_eq!(testo(&v), "Dura 24 mesi [1].");
+    assert!(v.iter().find_map(|x| x["fonti"].as_array()).unwrap()[0]["titolo"] == "Progetto «Listino»");
+    let cc = v[0]["chat"].as_str().unwrap().to_string();
+    assert_eq!(e(json!({"op": "legami", "di": cc})).await[0]["legami"][0]["id"], p.as_str());
+    // un progetto può riferirsi a una chat: vale per tutte le sue chat
+    let q = e(json!({"op": "progetto_salva", "nome": "Assistenza", "istruzioni": ""})).await[0]["id"].as_str().unwrap().to_string();
+    e(json!({"op": "legame_metti", "di": q, "tipo": "chat", "id": a})).await;
+    let v = e(json!({"op": "chat_invia", "progetto": q, "testo": "Quanto dura la garanzia?", "cerca": "no"})).await;
+    assert_eq!(testo(&v), "Dura 24 mesi [1].");
+    // niente riferimenti a se stessi, a cose inesistenti o altrui; tolto il riferimento, non si consulta più
+    assert!(e(json!({"op": "legame_metti", "di": bb, "tipo": "chat", "id": bb})).await[0]["errore"].is_string());
+    assert!(e(json!({"op": "legame_metti", "di": bb, "tipo": "chat", "id": "nonesiste"})).await[0]["errore"].is_string());
+    assert!(e(json!({"op": "legame_togli", "di": bb, "id": a})).await[0]["legami"].as_array().unwrap().is_empty());
+    assert!(testo(&e(json!({"op": "chat_invia", "chat": bb, "testo": "Quanto dura la garanzia?", "cerca": "no"})).await).starts_with("Eco:"));
+    // un riferimento finito nel cestino non si consulta, ed eliminato davvero sparisce
+    e(json!({"op": "progetto_elimina", "id": p})).await;
+    assert!(e(json!({"op": "legami", "di": cc})).await[0]["legami"].as_array().unwrap().is_empty());
+    assert!(testo(&e(json!({"op": "chat_invia", "chat": cc, "testo": "Quanto dura la garanzia?", "cerca": "no"})).await).starts_with("Eco:"));
+
+    // riconoscimento vocale locale: serve un modello, poi l'audio viene trascritto sul PC
+    unsafe { std::env::set_var("NOSTRA_WHISPER", PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/finto-whisper.py")) };
+    assert_eq!(e(json!({"op": "voce_locale"})).await[0]["pronta"], false);
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36u32 + 32000).to_le_bytes()); wav.extend(b"WAVEfmt "); wav.extend(16u32.to_le_bytes()); wav.extend(1u16.to_le_bytes()); wav.extend(1u16.to_le_bytes());
+    wav.extend(16000u32.to_le_bytes()); wav.extend(32000u32.to_le_bytes()); wav.extend(2u16.to_le_bytes()); wav.extend(16u16.to_le_bytes()); wav.extend(b"data"); wav.extend(32000u32.to_le_bytes()); wav.extend(vec![0u8; 32000]);
+    let audio = nostra_core::codice::b64(&wav);
+    assert!(e(json!({"op": "trascrivi", "audio": audio})).await[0]["errore"].as_str().unwrap().contains("installa un modello Whisper"));
+    let m = c.catalogo().modelli.into_iter().find(|m| m.id == "whisper-base").unwrap();
+    let d = c.motori.dir_modello("whisper-base");
+    std::fs::create_dir_all(&d).unwrap();
+    for f in m.file { std::fs::File::create(d.join(f.nome)).unwrap().set_len(f.byte).unwrap(); }
+    assert_eq!(e(json!({"op": "voce_locale"})).await[0]["pronta"], true);
+    let t = &e(json!({"op": "trascrivi", "audio": audio, "lingua": "it-IT"})).await[0];
+    assert_eq!(t["testo"], "Quanto dura la garanzia?", "{t}");
+    assert!(e(json!({"op": "trascrivi", "audio": "bm9u"})).await[0]["errore"].is_string());
+}

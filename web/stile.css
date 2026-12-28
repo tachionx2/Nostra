@@ -48,3 +48,4 @@ dialog{border:1px solid var(--riga);border-radius:18px;background:var(--fondo);c
 #voce #vst{font-size:20px;font-weight:650;margin:6px 0 0}#voce #vtu{min-height:1.5em;max-width:560px}#voce #vri{max-width:560px;max-height:34vh;overflow:auto;margin:0}
 @keyframes respiro{50%{transform:scale(1.09)}}@media (prefers-reduced-motion:reduce){#voce .cer{animation:none!important}}
 #mic.on{background:var(--nostra);color:var(--su-nostra)}
+#alleg .lg{border:1px solid var(--nostra)}

@@ -176,6 +176,7 @@ pub fn giudizio(m: &Modello, ram: u64, video: u64) -> (&'static str, String) {
         }
         return ("troppo", format!("Troppo grande per questo PC: servono circa {} GB tra scheda video e RAM", serve.ceil() + 3.0));
     }
+    if m.tipo == "voce" { return if tot + 3.0 <= ram { ("veloce", "Funziona su questo PC anche senza scheda video".into()) } else { ("lento", "Su questo PC può essere lento: scegli un modello più piccolo".into()) } }
     // Immagini, video e 3D: i pezzi del modello passano uno alla volta dalla scheda video, il resto aspetta in RAM.
     let grande = m.file.iter().map(|f| f.byte).max().unwrap_or(0) as f64 / 1e9;
     let entra = tot <= ram + video - 3.0;

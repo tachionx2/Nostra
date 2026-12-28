@@ -29,6 +29,12 @@ try:
         try: G = open(os.path.join(D, "gettone")).read(); urllib.request.urlopen(B, timeout=3); break
         except Exception:
             if p.poll() is not None: sys.exit("il programma si e' chiuso")
+    if os.environ.get("PROVA_VOCE"):
+        # riconoscimento vocale locale con Whisper vero, su una registrazione nota
+        installa("whisper-base"); t = time.time(); assert api("voce_locale")[0]["pronta"]
+        r = api("trascrivi", audio=base64.b64encode(open(os.environ["PROVA_VOCE"], "rb").read()).decode(), lingua="en-US")[0]["testo"]
+        print("VOCE:", r, f"({time.time()-t:.1f} s)"); assert "country" in r.lower() and "ask" in r.lower(), "trascrizione sbagliata"
+        if os.environ.get("PROVA_VOCE_SOLA"): print("VOCE: TUTTO BENE"); raise SystemExit(0)
     installa("qwen3.5-2b"); t = time.time()
     r = testo(api("chat_invia", testo="Qual è la capitale della Francia?")); print("risposta:", r, f"({time.time()-t:.1f} s)"); assert "Pari" in r
     if os.environ.get("PROVA_BREVE"):
