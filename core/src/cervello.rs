@@ -474,7 +474,8 @@ impl Cervello {
                 if !s(&r, "modello").is_empty() { q["modello"] = r["modello"].clone(); }
                 self.chat_invia(chi, &q).await
             }
-            "esperto" | "esperto_schede" | "esperto_scheda" | "esperto_scheda_togli" | "esperto_imposta" | "esperto_prova" | "esperto_esporta" => Ok(Esito::Uno(self.esperto_op(chi, &r)?)),
+            "esperto" | "esperto_schede" | "esperto_scheda" | "esperto_scheda_togli" | "esperto_imposta" | "esperto_prova" | "esperto_esporta" | "esperto_apri" => Ok(Esito::Uno(self.esperto_op(chi, &r)?)),
+            "esperto_ai" => Ok(Esito::Uno(self.esperto_ai(chi, &r).await?)),
             "esperto_cuoci" => {
                 // Come la sintesi: una chat di servizio che lavora anche ad app chiusa.
                 let tipo = if s(&r, "tipo") == "progetto" { "progetto" } else { "chat" };

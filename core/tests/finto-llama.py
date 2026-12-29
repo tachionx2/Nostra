@@ -2,23 +2,39 @@
 """Motore finto per le prove: stessa interfaccia di llama-server."""
 import sys, json, os, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-a = sys.argv; porta = int(a[a.index("--port") + 1]); chiave = os.environ["LLAMA_API_KEY"]
+a = sys.argv; porta = int(a[a.index("--port") + 1]); chiave = os.environ.get("LLAMA_API_KEY")
+# come llama-server: senza chiave risponde a tutti, e con --path serve una cartella di pagine
+pagine = a[a.index("--path") + 1] if "--path" in a else None
 class H(BaseHTTPRequestHandler):
     def log_message(self, *x): pass
+    def intestazioni(self, stato=200, tipo=None):
+        self.send_response(stato); self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin") or "*"); self.send_header("Access-Control-Allow-Headers", "content-type, authorization")
+        if tipo: self.send_header("Content-Type", tipo)
+        self.end_headers()
+    def do_OPTIONS(self): self.intestazioni(204)
     def do_GET(self):
-        self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
+        if pagine and self.path.split("?")[0] in ("/", "/index.html"):
+            self.intestazioni(200, "text/html; charset=utf-8"); self.wfile.write(open(os.path.join(pagine, "index.html"), "rb").read()); return
+        self.intestazioni(); self.wfile.write(b"{}")
     def do_POST(self):
         r = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if self.headers.get("Authorization") != "Bearer " + chiave:
+        if chiave and self.headers.get("Authorization") != "Bearer " + chiave:
             self.send_response(401); self.end_headers(); return
         ult = r["messages"][-1]["content"]; sis = r["messages"][0]["content"]
         # come llama-server quando la richiesta non entra nel contesto
         if "CONTESTOSTRETTO" in sis and len(sis) > 2600:
             self.send_response(400); self.end_headers(); self.wfile.write(json.dumps({"error": {"code": 400, "message": "request (%d tokens) exceeds the available context size (2600 tokens), try increasing it" % len(sis)}}).encode()); return
-        self.send_response(200); self.end_headers()
+        self.intestazioni()
         if not r.get("stream"):
             self.wfile.write(json.dumps({"choices": [{"message": {"content": "optical metasurface"}}]}).encode()); return
         if "You plan long written works" in sis and "piante" in ult: t = ("TITLE: Guía de plantas\nLANGUAGE: Spanish\nSTYLE: Guía práctica.\nFACTS:\n- Las plantas necesitan luz\nCHAPTERS:\n1. La luz :: Las plantas necesitan la luz del sol para crecer en el hogar.\n2. El agua :: Cómo regar las plantas de la casa y con qué frecuencia.\n3. La tierra :: El sustrato para las plantas y los abonos que se usan." if getattr(H, "piante", 0) == 0 and not setattr(H, "piante", 1) else "TITLE: Guida alle piante\nLANGUAGE: Spanish\nSTYLE: Guida pratica.\nFACTS:\n- Le piante hanno bisogno di luce\nCHAPTERS:\n1. La luce :: Le piante hanno bisogno della luce del sole per crescere in casa.\n2. L'acqua :: Come si annaffiano le piante di casa e con quale frequenza.\n3. La terra :: Il terriccio per le piante e i concimi che si usano.")
+        elif "overview that an expert assistant keeps in mind" in sis: t = "Questa raccolta descrive il regolamento e i servizi per gli ospiti: arrivo e partenza, parcheggio a pagamento, spiaggia vicina e garanzie, con orari e prezzi indicati nei documenti forniti."
+        elif "an expert assistant that knows one subject" in sis:
+            # il modello finto "ragiona" ripetendo la prima conoscenza ricevuta: basta a controllare che arrivi quella giusta
+            k = sis.split("KNOWLEDGE", 1)[1]
+            if "no entry matches" in k: t = "Mi occupo solo di questo argomento. Panoramica: " + ("sì" if "OVERVIEW:" in sis else "no")
+            else:
+                prima = k.split("[1]", 1)[1].split("[2]")[0].strip(); t = "Ragionando sulle mie conoscenze: " + (prima.split("A: ", 1)[1] if "A: " in prima else prima.split("\n", 1)[-1])[:200] + " (%d messaggi)" % len(r["messages"])
         elif "knowledge base of an offline help assistant" in sis:
             if "check-in" in ult: t = "Ecco le schede.\n\nQ: A che ora è il check-in?\nV: Quando posso arrivare | Orario di arrivo\nA: Il check-in è dalle 15:00 alle 20:00.\n\nQ: Quanto costa il parcheggio?\nV: Prezzo del posto auto | Si paga per parcheggiare\nA: Il parcheggio costa 8 euro al giorno.\n\nQ: Quanto costa la colazione?\nA: La colazione costa 99 euro.\nM: Si possono portare animali?"
             elif "24 mesi" in ult: t = "Q: Quanto dura la garanzia?\nV: Durata della garanzia | Per quanto tempo vale la garanzia\nA: La garanzia dura 24 mesi."

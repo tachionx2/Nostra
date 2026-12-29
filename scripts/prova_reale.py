@@ -71,6 +71,26 @@ try:
         print('ESPERTO ESPORTATO', len(js), 'byte\n' + _sp.run(['node', os.path.join(de, 'p.js')], capture_output=True, text=True, encoding='utf-8').stdout)
         if se['schede'] < 3: print('::warning::Il modello piccolo ha scritto poche schede per l esperto:', se['schede'])
     except Exception as e: print('::warning::Prova dell esperto non riuscita:', str(e)[:300])
+    # L'esperto che ragiona, con motore e modello veri: la cartella avviata da sola, senza Nostra, e le risposte del modello vincolato alle conoscenze.
+    try:
+        import urllib.request as _u, subprocess as _sp, tempfile, time as _t
+        ea = api('esperto_ai', tipo='progetto', id=pe)[0]; ca = ea['cartella']; print('ESPERTO CHE RAGIONA', ea['modello'], ea['byte'] >> 20, 'MB, panoramica', ea['panoramica'], '|', sorted(os.listdir(ca)), len(os.listdir(os.path.join(ca, 'motore'))), 'file del motore')
+        riga = [l for l in open(os.path.join(ca, ea['avvio']), encoding='utf-8').read().splitlines() if 'llama-server' in l and '--path' in l][0].replace('exec ', '').replace('LD_LIBRARY_PATH="$PWD/motore:$LD_LIBRARY_PATH" ', '')
+        pm = _sp.Popen(riga, cwd=ca, shell=True, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL)
+        try:
+            for _ in range(150):
+                try:
+                    if _u.urlopen('http://127.0.0.1:47900/health', timeout=3).status == 200: break
+                except Exception: _t.sleep(2)
+            pag = _u.urlopen('http://127.0.0.1:47900/', timeout=20).read().decode('utf-8', 'replace'); print('PAGINA SERVITA DAL MOTORE', len(pag), 'NostraEsperto.avvia(' in pag)
+            rq = _u.Request('http://127.0.0.1:47900/v1/chat/completions', data=b'{"messages":[{"role":"user","content":"ciao"}],"max_tokens":4}', headers={'Content-Type': 'application/json', 'Origin': 'https://www.example.com'}); print('DA UN ALTRO SITO', _u.urlopen(rq, timeout=120).headers.get('Access-Control-Allow-Origin'))
+            sj = [f for f in os.listdir(ca) if f.endswith('.js')][0]; de = tempfile.mkdtemp()
+            open(os.path.join(de, 'p.js'), 'w', encoding='utf-8').write("const e=require(" + json.dumps(os.path.join(ca, sj)) + ");(async()=>{for(const q of ['Arrivo alle 21:30: è un problema? Cosa devo fare?','Resto 3 notti con la macchina e un cane piccolo: quanto pago in più in totale?','Riassumi le regole principali in tre punti','E la colazione?','Avete una piscina?','Qual è la capitale della Francia?']){const t=Date.now();const r=await e.ragiona(q);console.log('> '+q+'\\n  ['+r.tipo+', '+Math.round((Date.now()-t)/1000)+' s'+(r.senzaModello?', '+r.senzaModello:'')+'] '+r.testo.replace(/\\n+/g,' / ').slice(0,420))}})()")
+            print(_sp.run(['node', os.path.join(de, 'p.js')], capture_output=True, text=True, encoding='utf-8', timeout=1500).stdout)
+        finally:
+            if os.name == 'nt': _sp.run(['taskkill', '/F', '/T', '/PID', str(pm.pid)], capture_output=True); _sp.run(['taskkill', '/F', '/IM', 'llama-server.exe'], capture_output=True) if False else None
+            else: pm.kill()
+    except Exception as e: print('::warning::Prova dell esperto che ragiona non riuscita:', str(e)[:300])
     # Riferimenti incrociati con il modello vero: una chat nuova risponde usando un'altra chat collegata. Informativo: dipende dal modello.
     try:
         ca = api('chat_invia', testo='Prendi nota: il codice del cancello è 4729 e il custode si chiama Ottavio.', cerca='no')[0]['chat']

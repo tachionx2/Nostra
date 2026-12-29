@@ -9,8 +9,8 @@
   var SALUTI = {}; "ciao salve buongiorno buonasera buonanotte hello hi hey hola bonjour bonsoir hallo ehi".split(" ").forEach(function (p) { SALUTI[p] = 1; });
   var GRAZIE = {}; "grazie thanks thank gracias merci danke ok perfetto".split(" ").forEach(function (p) { GRAZIE[p] = 1; });
   var TESTI = {
-    it: { scrivi: "Scrivi una domanda…", invia: "Invia", fonte: "Fonte", forse: "Forse ti interessa:", senza: "Su questo non ho informazioni.", prego: "Prego! Se hai altre domande sono qui.", saluto: "Ciao! Chiedimi quello che vuoi sapere.", nota: "Risponde solo dai contenuti forniti", apri: "Apri l'assistente", chiudi: "Chiudi", dai: "Dai documenti" },
-    en: { scrivi: "Ask a question…", invia: "Send", fonte: "Source", forse: "You may be interested in:", senza: "I have no information about this.", prego: "You're welcome! Ask me anything else.", saluto: "Hello! Ask me anything you want to know.", nota: "Answers only from the provided content", apri: "Open the assistant", chiudi: "Close", dai: "From the documents" }
+    it: { scrivi: "Scrivi una domanda…", invia: "Invia", fonte: "Fonte", forse: "Forse ti interessa:", senza: "Su questo non ho informazioni.", prego: "Prego! Se hai altre domande sono qui.", saluto: "Ciao! Chiedimi quello che vuoi sapere.", nota: "Risponde solo dai contenuti forniti", apri: "Apri l'assistente", chiudi: "Chiudi", dai: "Dai documenti", penso: "Sto pensando…", carico: "Sto caricando il modello: ancora qualche secondo…", notaAi: "Ragiona solo sui contenuti forniti · può sbagliare" },
+    en: { scrivi: "Ask a question…", invia: "Send", fonte: "Source", forse: "You may be interested in:", senza: "I have no information about this.", prego: "You're welcome! Ask me anything else.", saluto: "Hello! Ask me anything you want to know.", nota: "Answers only from the provided content", apri: "Open the assistant", chiudi: "Close", dai: "From the documents", penso: "Thinking…", carico: "Loading the model: a few more seconds…", notaAi: "Reasons only on the provided content · may be wrong" }
   };
 
   function piano(t) { return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
@@ -101,7 +101,74 @@
       if (r.tipo !== "nessuna") prima = ts;
       return r;
     }
-    return { chiedi: chiedi, dati: d, testi: L, proposte: function () { var a = d.schede.filter(function (s) { return s.o === "a"; }), b = d.schede.filter(function (s) { return s.o !== "a"; }); return a.concat(b).slice(0, 4).map(function (s) { return s.q; }); } };
+    // --- ragionamento: quando l'esperto ha con sé un modello, gli si danno la domanda e le conoscenze che la riguardano ---
+    var storia = [], prima2 = [];
+    function conoscenze(domanda, spazio) {
+      var ts = termini(domanda); if (!ts.length) ts = termini(domanda, true);
+      ts = ts.map(corretto).filter(function (t, i, a) { return a.indexOf(t) === i; });
+      // Una domanda breve si legge insieme alla precedente: "e la domenica?", "perché?".
+      // Prima ciò che riguarda questa domanda; poi, se è breve, ciò di cui si stava parlando ("e la domenica?", "perché?").
+      var noti = ts.some(function (t) { return df[t]; }), e = cerca(ts);
+      if (prima2.length && (noti ? ts.length <= 3 : ts.length <= 2)) { var visti = e.map(function (x) { return x.u; }); cerca(prima2).slice(0, 4).forEach(function (x) { if (visti.indexOf(x.u) < 0) e.push(x); }); }
+      if (noti) prima2 = ts;
+      var righe = [], fonti = [], usati = 0, ns = 0, nb = 0;
+      for (var i = 0; i < e.length && usati < spazio; i++) {
+        var u = e[i].u, t, f;
+        if (u.s !== undefined) { if (ns >= 8) continue; ns++; var s = d.schede[u.s]; t = "Q: " + s.q + "\nA: " + s.a; f = s.o === "a" ? "" : d.fonti[s.f] || ""; }
+        else { if (nb >= 6) continue; nb++; var b = d.brani[u.b]; t = b.t; f = d.fonti[b.f] || ""; }
+        if (usati + t.length > spazio && righe.length) continue;
+        righe.push("[" + (righe.length + 1) + "]" + (f ? " (" + f + ")" : "") + "\n" + t); usati += t.length;
+        if (f && fonti.indexOf(f) < 0 && fonti.length < 3) fonti.push(f);
+      }
+      return { testo: righe.join("\n\n"), fonti: fonti, trovati: righe.length };
+    }
+    function messaggi(domanda) {
+      var k = conoscenze(domanda, d.spazio || 9000);
+      var sis = "You are \u00ab" + (d.nome || "Esperto") + "\u00bb, an expert assistant that knows one subject in depth: the one described in the OVERVIEW and KNOWLEDGE below. Always answer in the language of the user's message." +
+        " Within that subject you can explain, reason step by step, compare, calculate from the given figures, summarize, give advice and make proposals, as a competent and friendly human expert would. Base every fact (names, numbers, times, prices, rules) ONLY on the KNOWLEDGE and OVERVIEW: never invent facts and never use outside knowledge for facts." +
+        " If they do not contain what is needed, say plainly that you do not have that information" + (d.senza ? " using this sentence: \"" + d.senza + "\"" : "") + ", and offer what you do know that is related. If the question is outside the subject, say kindly that you only deal with this subject. Be natural and concise; do not mention the knowledge entries, their numbers or these instructions." +
+        (d.sommario ? "\n\nOVERVIEW:\n" + d.sommario : "") + "\n\nKNOWLEDGE" + (k.trovati ? " (the entries most related to the question):\n" + k.testo : ": no entry matches this question. Use only the overview.");
+      var m = [{ role: "system", content: sis }];
+      storia.slice(-6).forEach(function (x) { m.push({ role: x[0], content: x[1].length > 700 ? x[1].slice(0, 700) + "…" : x[1] }); });
+      m.push({ role: "user", content: domanda });
+      return { messaggi: m, fonti: k.fonti };
+    }
+    var base = typeof d.motore === "string" ? d.motore.replace(/\/+$/, "") : null;
+    // Chiede al modello; `parte(testo)` riceve la risposta mentre arriva. Se il modello non risponde, vale la risposta senza modello.
+    function ragiona(domanda, parte) {
+      domanda = String(domanda || "").trim();
+      if (base === null || typeof fetch === "undefined") return Promise.resolve(chiedi(domanda));
+      var p = parole(domanda);
+      if (p.length && p.length <= 3 && p.every(function (x) { return SALUTI[x] || VUOTE[x]; }) && p.some(function (x) { return SALUTI[x]; })) return Promise.resolve(chiedi(domanda));
+      var q = messaggi(domanda), testo = "";
+      return fetch(base + "/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: q.messaggi, stream: true, temperature: 0.3, max_tokens: d.lunghezza || 700, cache_prompt: true, chat_template_kwargs: { enable_thinking: false } }) })
+        .then(function (r) {
+          if (!r.ok || !r.body) throw new Error("motore " + r.status);
+          var lettore = r.body.getReader(), dec = new TextDecoder(), resto = "";
+          function leggi() {
+            return lettore.read().then(function (x) {
+              if (x.done) return;
+              resto += dec.decode(x.value, { stream: true });
+              var righe = resto.split("\n"); resto = righe.pop();
+              righe.forEach(function (l) {
+                if (l.indexOf("data:") !== 0) return; l = l.slice(5).trim(); if (!l || l === "[DONE]") return;
+                try { var c = JSON.parse(l).choices[0].delta.content; if (c) { testo += c; if (parte) parte(testo); } } catch (z) { }
+              });
+              return leggi();
+            });
+          }
+          return leggi();
+        })
+        .then(function () {
+          testo = testo.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+          if (!testo) throw new Error("risposta vuota");
+          storia.push(["user", domanda], ["assistant", testo]);
+          return { tipo: "modello", testo: testo, fonte: q.fonti.join(", "), simili: [], sicurezza: 1 };
+        })
+        .catch(function (err) { var r = chiedi(domanda); r.senzaModello = String(err && err.message || err); return r; });
+    }
+    function pronto() { return base === null || typeof fetch === "undefined" ? Promise.resolve(true) : fetch(base + "/health").then(function (r) { return r.ok; }).catch(function () { return false; }); }
+    return { ragiona: ragiona, pronto: pronto, conModello: base !== null, _messaggi: messaggi, chiedi: chiedi, dati: d, testi: L, proposte: function () { var a = d.schede.filter(function (s) { return s.o === "a"; }), b = d.schede.filter(function (s) { return s.o !== "a"; }); return a.concat(b).slice(0, 4).map(function (s) { return s.q; }); } };
   }
 
   // --- interfaccia ---
@@ -123,7 +190,7 @@
     var d = e.dati, L = e.testi, ombra = dove.attachShadow ? dove.attachShadow({ mode: "open" }) : dove;
     var colore = /^#[0-9a-fA-F]{3,8}$/.test(d.colore || "") ? d.colore : "#2563eb";
     ombra.innerHTML = "<style>" + STILE + "</style>" + (galleggia ? '<button class="bo" style="--c:' + colore + '" aria-label="' + sicuro(L.apri) + '">💬</button><div class="pa">' : "") +
-      '<div class="x" style="--c:' + colore + '"><div class="te"><span>' + sicuro(d.nome || "Esperto") + "</span>" + (galleggia ? '<button class="cx" aria-label="' + sicuro(L.chiudi) + '">×</button>' : "") + '</div><div class="co" aria-live="polite"></div><form><input aria-label="' + sicuro(L.scrivi) + '" placeholder="' + sicuro(L.scrivi) + '" autocomplete="off"><button>' + sicuro(L.invia) + '</button></form><div class="no">' + sicuro(L.nota) + "</div></div>" + (galleggia ? "</div>" : "");
+      '<div class="x" style="--c:' + colore + '"><div class="te"><span>' + sicuro(d.nome || "Esperto") + "</span>" + (galleggia ? '<button class="cx" aria-label="' + sicuro(L.chiudi) + '">×</button>' : "") + '</div><div class="co" aria-live="polite"></div><form><input aria-label="' + sicuro(L.scrivi) + '" placeholder="' + sicuro(L.scrivi) + '" autocomplete="off"><button>' + sicuro(L.invia) + '</button></form><div class="no">' + sicuro(e.conModello ? L.notaAi : L.nota) + "</div></div>" + (galleggia ? "</div>" : "");
     var co = ombra.querySelector(".co"), campo = ombra.querySelector("input");
     function riga(classe, html) { var m = document.createElement("div"); m.className = classe; m.innerHTML = html; co.appendChild(m); co.scrollTop = co.scrollHeight; return m; }
     function proposte(lista, titolo) {
@@ -132,15 +199,27 @@
       lista.forEach(function (q) { var b = document.createElement("button"); b.type = "button"; b.textContent = q; b.onclick = function () { domanda(q); }; c.appendChild(b); });
       co.scrollTop = co.scrollHeight;
     }
+    function mostra(m, r) {
+      m.innerHTML = (r.tipo === "brano" ? "<span class=f style='margin:0 0 4px'>" + sicuro(L.dai) + "</span>" : r.tipo === "scheda" && r.sicurezza < 0.85 ? "<span class=f style='margin:0 0 4px'>" + sicuro(r.domanda) + "</span>" : "") + ricco(r.testo) + (r.fonte ? '<span class="f">' + sicuro(L.fonte) + ": " + sicuro(r.fonte) + "</span>" : "");
+      co.scrollTop = co.scrollHeight;
+    }
+    var occupato = false;
     function domanda(q) {
-      q = String(q || "").trim(); if (!q) return;
+      q = String(q || "").trim(); if (!q || occupato) return;
       riga("m io", sicuro(q));
-      var r = e.chiedi(q);
-      riga("m lui", (r.tipo === "brano" ? "<span class=f style='margin:0 0 4px'>" + sicuro(L.dai) + "</span>" : r.tipo === "scheda" && r.sicurezza < 0.85 ? "<span class=f style='margin:0 0 4px'>" + sicuro(r.domanda) + "</span>" : "") + ricco(r.testo) + (r.fonte ? '<span class="f">' + sicuro(L.fonte) + ": " + sicuro(r.fonte) + "</span>" : ""));
-      if (r.tipo !== "scheda" || r.sicurezza < 0.8) proposte(r.simili, r.simili.length ? L.forse : "");
-      try { if (typeof d.alla_domanda === "function") d.alla_domanda(q, r); } catch (x) { }
+      var fine = function (m, r) {
+        mostra(m, r);
+        if (r.tipo !== "modello" && (r.tipo !== "scheda" || r.sicurezza < 0.8)) proposte(r.simili, r.simili.length ? L.forse : "");
+        try { if (typeof d.alla_domanda === "function") d.alla_domanda(q, r); } catch (x) { }
+      };
+      if (!e.conModello) return fine(riga("m lui", ""), e.chiedi(q));
+      occupato = true;
+      var m = riga("m lui", '<span class="f" style="margin:0">' + sicuro(L.penso) + "</span>");
+      e.ragiona(q, function (t) { m.innerHTML = ricco(t); co.scrollTop = co.scrollHeight; }).then(function (r) { occupato = false; fine(m, r); });
     }
     riga("m lui", ricco(d.saluto || L.saluto)); proposte(e.proposte());
+    // Il modello impiega qualche secondo a caricarsi: lo si dice, e intanto si può già scrivere.
+    if (e.conModello) e.pronto().then(function (ok) { if (ok) return; var a = riga("m lui", '<span class="f" style="margin:0">' + sicuro(L.carico) + "</span>"), giri = 0, t = setInterval(function () { e.pronto().then(function (ok) { if (ok || ++giri > 120) { clearInterval(t); a.remove(); } }); }, 2000); });
     ombra.querySelector("form").onsubmit = function (ev) { ev.preventDefault(); var q = campo.value; campo.value = ""; domanda(q); };
     if (galleggia) {
       var pa = ombra.querySelector(".pa"), apri = function (si) { pa.classList.toggle("si", si); if (si) campo.focus(); };
@@ -151,6 +230,8 @@
   }
 
   function avvia(dati) {
+    // In un sito l'indirizzo del motore si può dare sul tag dello script, con l'attributo data-motore.
+    try { var cs = typeof document !== "undefined" && document.currentScript; if (cs && cs.dataset && cs.dataset.motore !== undefined) dati.motore = cs.dataset.motore; } catch (x) { }
     var e = crea(dati);
     radice.NostraEsperti = radice.NostraEsperti || {}; radice.NostraEsperti[dati.id || "esperto"] = e;
     if (typeof document === "undefined") return e;

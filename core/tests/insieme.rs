@@ -605,6 +605,24 @@ async fn esperto_cotto_ed_esportato() {
     assert_eq!(e(json!({"op": "esperto", "tipo": "progetto", "id": p})).await[0]["fonti"], 2);
     assert!(e(json!({"op": "esperto_prova", "tipo": "progetto", "id": p})).await[0]["brani"].as_array().unwrap().iter().any(|b| b["t"].as_str().unwrap().contains("Quanto dura la garanzia?")));
 
+    // l'esperto che ragiona: una cartella con motore, modello, pagina, script e avvio
+    assert!(e(json!({"op": "esperto", "tipo": "progetto", "id": p})).await[0]["impostazioni"]["sommario"].as_str().unwrap().contains("regolamento"));
+    let ai = &e(json!({"op": "esperto_ai", "tipo": "progetto", "id": p})).await[0];
+    let cart = PathBuf::from(ai["cartella"].as_str().unwrap_or_else(|| panic!("{ai}")));
+    assert!(cart.ends_with("esperti/Esperto - BB La Torre") && ai["panoramica"] == true && ai["byte"].as_i64().unwrap() > 0, "{ai}");
+    let avvio = std::fs::read_to_string(cart.join(ai["avvio"].as_str().unwrap())).unwrap();
+    assert!(avvio.contains("--path pagina") && avvio.contains("--port 47900") && avvio.contains("--host 127.0.0.1") && avvio.contains("modello"), "{avvio}");
+    assert!(std::fs::read_dir(cart.join("modello")).unwrap().count() >= 1 && std::fs::read_dir(cart.join("motore")).unwrap().count() >= 1);
+    let pag = std::fs::read_to_string(cart.join("pagina/index.html")).unwrap();
+    assert!(pag.contains("\"motore\":\"\"") && pag.contains("\"sommario\":") && pag.contains("600 metri"), "la pagina usa il motore da cui è servita");
+    let scr = std::fs::read_to_string(cart.join(ai["script"].as_str().unwrap())).unwrap();
+    assert!(scr.contains("\"motore\":\"http://127.0.0.1:47900\"") && scr.contains("data-motore"));
+    assert!(std::fs::read_to_string(cart.join("LEGGIMI.txt")).unwrap().contains("COME SI USA"));
+    assert!(e(json!({"op": "esperto_apri", "tipo": "progetto", "id": p, "cartella": cart})).await[0]["fatto"] == true);
+    assert!(e(json!({"op": "esperto_apri", "tipo": "progetto", "id": p, "cartella": cart.join("../..")})).await[0]["errore"].is_string());
+    // la pagina leggera resta senza motore
+    assert!(!html.contains("\"motore\":"));
+
     // l'esperto di una chat: quello che si è detto nella chat
     let ch = e(json!({"op": "chat_invia", "testo": "Ricorda: la garanzia del sensore dura 24 mesi dalla consegna e copre i difetti di fabbrica.", "cerca": "no"})).await[0]["chat"].as_str().unwrap().to_string();
     let v = e(json!({"op": "esperto_cuoci", "tipo": "chat", "id": ch})).await;

@@ -142,6 +142,24 @@ impl Cervello {
             }
             self.db.fai("INSERT OR IGNORE INTO esperto_letti VALUES(?,?)", &[&id, imp])?;
         }
+        // La panoramica: una visione d'insieme che il modello dell'esperto ha sempre davanti, per riassunti e domande generali.
+        if nuove > 0 || s(&self.esperto_dati(id), "sommario").is_empty() {
+            v.di(json!({"stato": "scrivo la panoramica delle conoscenze"}));
+            let mut elenco = String::new();
+            let righe = self.db.righe("SELECT domanda, risposta FROM esperto_schede WHERE di=? AND origine!='d' ORDER BY origine, id", &[&id])?;
+            let passo = (righe.len() / 60).max(1);
+            for x in righe.iter().step_by(passo) { if elenco.len() > 9000 { break } elenco += &format!("- {} {}\n", s(x, "domanda"), s(x, "risposta").chars().take(220).collect::<String>()); }
+            if elenco.len() < 9000 { for (f, t) in &mat { if elenco.len() > 9000 { break } elenco += &format!("- {f}: {}\n", t.chars().take(500).collect::<String>().replace('\n', " ")); } }
+            let lingua = crate::lingua::rileva(&elenco).unwrap_or("Italian");
+            if let Ok((t, _)) = self.penna(&p, &format!("You write the overview that an expert assistant keeps in mind. Write in {lingua}. From the notes below write a compact overview, at most 180 words, in plain sentences: what the subject is, who or what it concerns, the main topics covered and the most important facts and figures. Use only what the notes say. No title, no lists, no preamble."), &elenco, 420, 0.2, false).await {
+                let t = t.trim();
+                if t.split_whitespace().count() >= 15 && numeri_fedeli(t, &format!("{elenco} {}", mat.iter().map(|x| x.1.as_str()).collect::<Vec<_>>().join(" "))) {
+                    let mut d = self.esperto_dati(id);
+                    d["sommario"] = t.chars().take(1800).collect::<String>().into();
+                    self.db.fai("INSERT INTO esperti VALUES(?,?) ON CONFLICT(di) DO UPDATE SET dati=excluded.dati", &[&id, &d.to_string()])?;
+                }
+            }
+        }
         let st = self.esperto_stato(chi, tipo, id)?;
         let file = self.esperto_esporta(chi, tipo, id, true)?;
         let ids: Vec<&str> = file["file"].as_array().unwrap().iter().map(|x| s(x, "id")).collect();
@@ -186,22 +204,14 @@ impl Cervello {
         ensure!(!schede.is_empty() || !brani.is_empty(), "l'esperto non sa ancora niente: prepara le schede, aggiungi documenti o insegnagli qualche risposta");
         let lingua = if crate::lingua::rileva(&testo_lingua).is_none_or(|l| l == "Italian") { "it" } else { "en" };
         let mut d = json!({"id": id, "nome": if s(&imp, "nome").trim().is_empty() { nome.as_str() } else { s(&imp, "nome").trim() }, "lingua": lingua, "creato": adesso(), "fonti": fonti, "schede": schede, "brani": brani});
-        for k in ["saluto", "senza", "colore"] { if !s(&imp, k).trim().is_empty() { d[k] = s(&imp, k).trim().into(); } }
+        for k in ["saluto", "senza", "colore", "sommario"] { if !s(&imp, k).trim().is_empty() { d[k] = s(&imp, k).trim().into(); } }
         Ok(d)
     }
 
     /// I due file dell'esperto: la pagina che si apre da sola e lo script da aggiungere a siti e programmi.
     pub(super) fn esperto_esporta(&self, chi: &Chi, tipo: &str, id: &str, con_brani: bool) -> Result<Value> {
         let d = self.esperto_pacchetto(chi, tipo, id, con_brani)?;
-        // Dentro una pagina i dati non devono poter chiudere il blocco di script.
-        let dati = d.to_string().replace("</", "<\\/").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
-        let titolo = s(&d, "nome").replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-        let nome_file: String = s(&d, "nome").chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).take(50).collect::<String>().trim().to_string();
-        let nome_file = if nome_file.is_empty() { "Esperto".to_string() } else { nome_file };
-        let uso = format!("/* Esperto «{}», creato con Nostra il {}.\n   Risponde da solo: non usa la rete né modelli di intelligenza artificiale.\n   In un sito: <script src=\"questo-file.js\"></script> aggiunge il pulsante della chat in basso a destra.\n   In un punto preciso della pagina: <div data-esperto=\"{}\" style=\"height:520px\"></div> prima dello script.\n   Da un programma: NostraEsperti[\"{}\"].chiedi(\"domanda\") restituisce {{tipo, testo, fonte, simili}}; in Node: require(\"./questo-file.js\").chiedi(\"domanda\"). */\n",
-            s(&d, "nome").replace("*/", ""), super::archivio::data(adesso()), id, id);
-        let js = format!("{uso}{MOTORE}\n(function () {{ var e = (typeof globalThis !== \"undefined\" ? globalThis : this).NostraEsperto.avvia({dati}); if (typeof module !== \"undefined\" && module.exports) module.exports = e; }})();\n");
-        let html = format!("<!doctype html>\n<html lang=\"{}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{titolo}</title>\n<style>html,body{{height:100%;margin:0;background:#fff}}@media(prefers-color-scheme:dark){{html,body{{background:#111318}}}}#nostra-esperto{{height:100%;max-width:760px;margin:0 auto}}</style></head>\n<body><div id=\"nostra-esperto\"></div>\n<script>\n{MOTORE}\nNostraEsperto.avvia({dati});\n</script></body></html>\n", s(&d, "lingua"));
+        let (nome_file, html, js) = pagine(&d, id);
         let mut file = vec![];
         for (nome, mime, corpo) in [(format!("Esperto - {nome_file}.html"), "text/html", &html), (format!("esperto-{}.js", nome_file.to_lowercase().replace(' ', "-")), "text/javascript", &js)] {
             let (fid, p, registra) = self.nuovo_file(chi, &nome, mime);
@@ -212,6 +222,83 @@ impl Cervello {
         Ok(json!({"file": file, "schede": d["schede"].as_array().unwrap().len(), "brani": d["brani"].as_array().unwrap().len()}))
     }
 
+    /// L'esperto che ragiona: una cartella con dentro il motore, un modello piccolo e le conoscenze.
+    /// Si avvia da sola, senza Nostra e senza rete; il modello risponde solo con ciò che l'esperto sa.
+    pub(super) async fn esperto_ai(&self, chi: &Chi, r: &Value) -> Result<Value> {
+        let (tipo, id) = (s(r, "tipo"), s(r, "id"));
+        ensure!(!self.op.telefono, "l'esperto che ragiona si crea dal PC: sul telefono non c'è un motore da mettergli dentro. Dal telefono collegato al PC si può.");
+        let mut d = self.esperto_pacchetto(chi, tipo, id, true)?;
+        let c = self.catalogo();
+        let adatti: Vec<&Modello> = c.modelli.iter().filter(|m| m.tipo == "testo" && self.motori.installato(m)).collect();
+        let m = if s(r, "modello").is_empty() { adatti.iter().min_by_key(|m| m.byte()).copied() } else { adatti.iter().find(|m| m.id == s(r, "modello")).copied() }.context("per l'esperto che ragiona serve un modello di testo installato su questo PC: installane uno piccolo dalla pagina Modelli")?;
+        let exe = self.motori.eseguibile("llama").context("il motore di testo non è installato")?;
+        let porta = r["porta"].as_u64().filter(|p| (1024..65536).contains(p)).unwrap_or(47900);
+        d["motore"] = "".into();
+        // Metà del contesto a ciascuna delle due conversazioni contemporanee; un terzo circa va alle conoscenze.
+        d["spazio"] = ((m.contesto / 2) as usize * 3 * 4 / 10).clamp(3000, 14000).into();
+        let (nome_file, html, _) = pagine(&d, id);
+        d["motore"] = format!("http://127.0.0.1:{porta}").into();
+        let (_, _, js) = pagine(&d, id);
+        let dir = self.op.dir.join("esperti").join(format!("Esperto - {nome_file}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        for x in ["motore", "modello", "pagina"] { std::fs::create_dir_all(dir.join(x))?; }
+        let copia = |da: &std::path::Path, a: &std::path::Path| -> Result<u64> { if std::fs::hard_link(da, a).is_err() { std::fs::copy(da, a).with_context(|| format!("copia di {}", da.display()))?; } Ok(std::fs::metadata(a)?.len()) };
+        let mut byte = 0;
+        // Il motore con le sue librerie; in prova (motore finto) solo il file indicato.
+        let dir_motore = exe.parent().context("cartella del motore")?;
+        if std::env::var_os("NOSTRA_MOTORE").is_some() { byte += copia(&exe, &dir.join("motore").join(exe.file_name().unwrap()))?; }
+        else { for f in std::fs::read_dir(dir_motore)?.flatten() { if f.file_type().is_ok_and(|t| t.is_file()) { byte += copia(&f.path(), &dir.join("motore").join(f.file_name()))?; } } }
+        for f in &m.file { byte += copia(&self.motori.dir_modello(&m.id).join(&f.nome), &dir.join("modello").join(&f.nome))?; }
+        std::fs::write(dir.join("pagina").join("index.html"), &html)?;
+        let script = format!("esperto-{}.js", nome_file.to_lowercase().replace(' ', "-"));
+        std::fs::write(dir.join(&script), &js)?;
+        let prog = exe.file_name().unwrap().to_string_lossy().to_string();
+        let altri: String = m.argomenti.iter().map(|a| format!(" {a}")).collect();
+        let args = format!("-m \"modello/{}\" --path pagina --host 127.0.0.1 --port {porta} -c {} -np 2 --jinja{altri}", m.file[0].nome, m.contesto);
+        let avvio = if cfg!(windows) {
+            let f = "Avvia Esperto.bat";
+            std::fs::write(dir.join(f), format!("@echo off\r\ntitle Esperto - {nome_file}\r\ncd /d \"%~dp0\"\r\necho Avvio l'esperto: tra pochi secondi si apre la pagina http://127.0.0.1:{porta}\r\necho Per spegnerlo chiudi questa finestra.\r\nstart \"\" /min cmd /c \"timeout /t 5 /nobreak >nul & start http://127.0.0.1:{porta}\"\r\n\"motore\\{prog}\" {}\r\npause\r\n", args.replace("modello/", "modello\\")))?;
+            f
+        } else {
+            let f = "avvia-esperto.sh";
+            std::fs::write(dir.join(f), format!("#!/bin/sh\n# Esperto - {nome_file}\ncd \"$(dirname \"$0\")\" || exit 1\necho \"Avvio l'esperto: tra pochi secondi si apre la pagina http://127.0.0.1:{porta}\"\necho \"Per spegnerlo premi Ctrl+C.\"\n(sleep 5; xdg-open http://127.0.0.1:{porta} >/dev/null 2>&1 || open http://127.0.0.1:{porta} >/dev/null 2>&1) &\nLD_LIBRARY_PATH=\"$PWD/motore:$LD_LIBRARY_PATH\" exec \"./motore/{prog}\" {args}\n"))?;
+            #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(dir.join(f), std::fs::Permissions::from_mode(0o755)); let _ = std::fs::set_permissions(dir.join("motore").join(&prog), std::fs::Permissions::from_mode(0o755)); }
+            f
+        };
+        std::fs::write(dir.join("LEGGIMI.txt"), format!("ESPERTO - {}\nCreato con Nostra il {}. Modello: {}.\n\nCOS'È\nUn assistente che ragiona e risponde solo con le conoscenze che gli sono state date.\nFunziona da solo su questo tipo di computer ({}), senza Nostra, senza rete e senza servizi a pagamento.\n\nCOME SI USA\n1. Copia l'intera cartella dove vuoi (anche su una chiavetta o su un altro computer dello stesso tipo).\n2. Avvia «{avvio}». Dopo qualche secondo si apre la pagina http://127.0.0.1:{porta}\n3. Per spegnerlo chiudi la finestra del programma.\n\nIN UN SITO O IN UN ALTRO PROGRAMMA\n- Tieni acceso l'esperto su un computer o un server e aggiungi alla pagina lo script «{script}».\n  Lo script cerca il motore su http://127.0.0.1:{porta}; per l'indirizzo da cui lo raggiungono i visitatori scrivi:\n  <script src=\"{script}\" data-motore=\"https://indirizzo-del-tuo-server\"></script>\n- Per farlo raggiungere da altri dispositivi, nel file di avvio cambia --host 127.0.0.1 in --host 0.0.0.0.\n  Attenzione: così chiunque raggiunga quell'indirizzo può usare il modello. Su internet mettilo dietro un server che lasci passare solo /v1/chat/completions e limiti le richieste.\n- Un programma può chiedere direttamente: POST http://127.0.0.1:{porta}/v1/chat/completions (formato OpenAI).\n  Per avere risposte vincolate alle conoscenze usa lo script: NostraEsperti[\"{id}\"].ragiona(\"domanda\").then(r => r.testo)\n\nSE IL MODELLO NON RISPONDE\nLa pagina e lo script rispondono comunque cercando tra le schede e i documenti, senza ragionare.\n\nLIMITI\nIl modello è piccolo: ragiona, riassume e propone dentro le conoscenze date, ma può sbagliare. Per decisioni importanti verifica sulle fonti.\nSe la porta {porta} è occupata, cambiala nel file di avvio e nello script.\n",
+            s(&d, "nome"), super::archivio::data(adesso()), m.nome, if cfg!(windows) { "Windows" } else if cfg!(target_os = "macos") { "macOS" } else { "Linux" }))?;
+        Ok(json!({"cartella": dir.to_string_lossy(), "avvio": avvio, "script": script, "modello": m.nome, "byte": byte, "porta": porta, "schede": d["schede"].as_array().unwrap().len(), "brani": d["brani"].as_array().unwrap().len(), "panoramica": !s(&d, "sommario").is_empty()}))
+    }
+
+    /// Apre nel gestore dei file la cartella di un esperto creato (solo dentro la cartella degli esperti).
+    pub(super) fn esperto_apri(&self, r: &Value) -> Result<Value> {
+        ensure!(!self.op.telefono, "si apre dal PC");
+        let base = self.op.dir.join("esperti");
+        let p = std::path::PathBuf::from(s(r, "cartella"));
+        ensure!(p.starts_with(&base) && p.is_dir() && !p.components().any(|c| matches!(c, std::path::Component::ParentDir)), "cartella non trovata");
+        if std::env::var_os("NOSTRA_MOTORE").is_none() { let _ = std::process::Command::new(if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(&p).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn(); }
+        Ok(json!({"fatto": true}))
+    }
+}
+
+/// Pagina e script dell'esperto a partire dai suoi dati: (nome per i file, pagina, script).
+fn pagine(d: &Value, id: &str) -> (String, String, String) {
+    {
+        // Dentro una pagina i dati non devono poter chiudere il blocco di script.
+        let dati = d.to_string().replace("</", "<\\/").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
+        let titolo = s(&d, "nome").replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let nome_file: String = s(&d, "nome").chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).take(50).collect::<String>().trim().to_string();
+        let nome_file = if nome_file.is_empty() { "Esperto".to_string() } else { nome_file };
+        let uso = format!("/* Esperto «{}», creato con Nostra il {}.\n   {}\n   In un sito: <script src=\"questo-file.js\"></script> aggiunge il pulsante della chat in basso a destra.\n   In un punto preciso della pagina: <div data-esperto=\"{}\" style=\"height:520px\"></div> prima dello script.\n   Da un programma: NostraEsperti[\"{}\"].chiedi(\"domanda\") restituisce {{tipo, testo, fonte, simili}}; in Node: require(\"./questo-file.js\").chiedi(\"domanda\"). */\n",
+            s(&d, "nome").replace("*/", ""), super::archivio::data(adesso()),
+            if d["motore"].is_string() { format!("Ragiona con il modello dell'esperto, che deve essere acceso (cartella dell'esperto, file di avvio). Indirizzo del motore: {}\n   Per usarne un altro: <script src=\"questo-file.js\" data-motore=\"https://indirizzo\"></script>. Se il motore non risponde, cerca tra schede e documenti senza ragionare.\n   Da un programma, con ragionamento: NostraEsperti[\"{id}\"].ragiona(\"domanda\").then(r => r.testo)", s(d, "motore")) } else { "Risponde da solo: non usa la rete né modelli di intelligenza artificiale.".to_string() }, id, id);
+        let js = format!("{uso}{MOTORE}\n(function () {{ var e = (typeof globalThis !== \"undefined\" ? globalThis : this).NostraEsperto.avvia({dati}); if (typeof module !== \"undefined\" && module.exports) module.exports = e; }})();\n");
+        let html = format!("<!doctype html>\n<html lang=\"{}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{titolo}</title>\n<style>html,body{{height:100%;margin:0;background:#fff}}@media(prefers-color-scheme:dark){{html,body{{background:#111318}}}}#nostra-esperto{{height:100%;max-width:760px;margin:0 auto}}</style></head>\n<body><div id=\"nostra-esperto\"></div>\n<script>\n{MOTORE}\nNostraEsperto.avvia({dati});\n</script></body></html>\n", s(&d, "lingua"));
+        (nome_file, html, js)
+    }
+}
+
+impl Cervello {
     /// Le operazioni dell'esperto che non hanno bisogno del modello.
     pub(super) fn esperto_op(&self, chi: &Chi, r: &Value) -> Result<Value> {
         let (tipo, id) = (s(r, "tipo"), s(r, "id"));
@@ -246,6 +333,7 @@ impl Cervello {
             }
             "esperto_prova" => self.esperto_pacchetto(chi, tipo, id, r["brani"] != false),
             "esperto_esporta" => self.esperto_esporta(chi, tipo, id, r["brani"] != false),
+            "esperto_apri" => self.esperto_apri(r),
             _ => bail!("operazione sconosciuta"),
         }
     }

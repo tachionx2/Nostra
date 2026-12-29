@@ -199,6 +199,39 @@ function main(replicad, params) { const { drawRoundedRectangle, makeCylinder } =
         x.locator("dialog[open]").last.locator(".fine button").click(); x.click("#exe"); x.wait_for_selector("dialog[open] code"); finche(lambda: len(scaricati)==2,"due file scaricati")
         nomi=sorted(d.suggested_filename for d in scaricati); ok(nomi==["Esperto - Casa Torre.html","esperto-casa-torre.js"],"esportazione: pagina e script scaricati "+str(nomi)); x.screenshot(path="foto/e5-esportato.png")
         for d in scaricati: d.save_as(D+"/"+d.suggested_filename)
+        # l'esperto che ragiona: cartella con motore e modello, avviata da sola con il suo file di avvio
+        x.locator("dialog[open]").last.locator(".fine button").first.click(); x.click("#exai"); x.wait_for_selector("#eam"); ok(x.locator("#eam option").count()>=1,"esperto che ragiona: si sceglie il modello tra quelli installati"); x.screenshot(path="foto/e8-ragiona.png")
+        x.locator("dialog[open]").last.locator(".fine button", has_text="Crea").click(); x.wait_for_selector("dialog[open] code"); cart=x.locator("dialog[open] code").last.inner_text().strip(); x.screenshot(path="foto/e9-creato.png")
+        import subprocess as sp, socket
+        ok(os.path.isfile(cart+"/avvia-esperto.sh") and os.path.isfile(cart+"/pagina/index.html") and os.path.isfile(cart+"/LEGGIMI.txt"),"esperto che ragiona: cartella creata ("+cart[-40:]+")")
+        mot=sp.Popen(["sh",cart+"/avvia-esperto.sh"],stdout=sp.DEVNULL,stderr=sp.DEVNULL,start_new_session=True)
+        try:
+            def su():
+                try: socket.create_connection(("127.0.0.1",47900),timeout=1).close(); return True
+                except OSError: return False
+            finche(su,"esperto acceso")
+            cm=b.new_context(viewport={"width":390,"height":760}); z=cm.new_page(); z.on("pageerror",lambda e: err.append("JS esperto che ragiona "+str(e))); z.goto("http://127.0.0.1:47900/"); z.wait_for_selector("input")
+            def chiedim(pg,q,attesa=""):
+                n=pg.locator(".m.lui").count(); pg.fill("input[placeholder^='Scrivi una domanda']",q); pg.keyboard.press("Enter"); visto=[""]
+                def fermo():
+                    if pg.locator(".m.lui").count()<=n: return False
+                    t=pg.locator(".m.lui").last.inner_text(); f=t==visto[0] and "pensando" not in t and t!=""; visto[0]=t; return f
+                finche(fermo,"risposta del modello dell'esperto"); return pg.locator(".m.lui").last.inner_text()
+            m1=chiedim(z,"a che ora posso arrivare?"); m2=chiedim(z,"e il parcheggio quanto costa?"); m3=chiedim(z,"chi ha vinto il campionato di calcio?","Mi occupo")
+            ok("Ragionando sulle mie conoscenze" in m1 and "15:00" in m1 and "(2 messaggi)" in m1,"esperto che ragiona: il modello riceve la conoscenza giusta ("+m1[:90]+")")
+            ok("8 euro" in m2 and "(4 messaggi)" in m2,"esperto che ragiona: tiene il filo della conversazione ("+m2[:90]+")")
+            ok("Mi occupo solo" in m3 and "Panoramica: sì" in m3,"esperto che ragiona: fuori tema lo dice, e ha la panoramica ("+m3[:80]+")"); z.screenshot(path="foto/e10-ragiona-pagina.png")
+            # lo script in un sito, con l'indirizzo del motore sul tag
+            import glob; scr=glob.glob(cart+"/esperto-*.js")[0]; open(D+"/sito2.html","w").write("<!doctype html><meta charset=utf-8><title>Sito</title><h1>Sito con esperto che ragiona</h1><script src='file://%s' data-motore='http://127.0.0.1:47900'></script>"%scr)
+            z.goto("file://"+D+"/sito2.html"); z.click("button.bo"); z.wait_for_selector(".pa.si input"); m4=chiedim(z,"posso portare il cane?")
+            ok("Ragionando" in m4 and "piccola taglia" in m4,"esperto che ragiona in un sito: lo script usa il motore indicato ("+m4[:80]+")")
+            # motore spento: risponde lo stesso, cercando senza ragionare
+            os.killpg(mot.pid,9); finche(lambda: not su(),"esperto spento"); m5=chiedim(z,"quanto costa il parcheggio?","")
+            ok("8 euro" in m5 and "Ragionando" not in m5,"motore spento: resta la risposta senza modello ("+m5[:60]+")"); cm.close()
+        finally:
+            try: os.killpg(mot.pid,9)
+            except Exception: pass
+        x.locator("dialog[open]").last.locator(".fine button").first.click()
         # la pagina esportata aperta da sola, come file, senza rete: nessuna richiesta deve partire
         cs=b.new_context(viewport={"width":390,"height":760},offline=True); y=cs.new_page(); rich=[]; y.on("request",lambda r: rich.append(r.url)); y.on("pageerror",lambda e: err.append("JS pagina esperto "+str(e))); y.goto("file://"+D+"/Esperto - Casa Torre.html"); y.wait_for_selector("input")
         a1=chiedi(y,"posso portare il mio cane?"); a2=chiedi(y,"quanto costa il parcheggio"); a3=chiedi(y,"c'è il wi-fi?"); a4=chiedi(y,"chi ha vinto il campionato?")
