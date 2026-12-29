@@ -75,13 +75,14 @@ try:
     try:
         import urllib.request as _u, subprocess as _sp, tempfile, time as _t
         ea = api('esperto_ai', tipo='progetto', id=pe)[0]; ca = ea['cartella']; print('ESPERTO CHE RAGIONA', ea['modello'], ea['byte'] >> 20, 'MB, panoramica', ea['panoramica'], '|', sorted(os.listdir(ca)), len(os.listdir(os.path.join(ca, 'motore'))), 'file del motore')
-        riga = [l for l in open(os.path.join(ca, ea['avvio']), encoding='utf-8').read().splitlines() if 'llama-server' in l and '--path' in l][0].replace('exec ', '').replace('LD_LIBRARY_PATH="$PWD/motore:$LD_LIBRARY_PATH" ', '')
-        pm = _sp.Popen(riga, cwd=ca, shell=True, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL)
+        riga = [l for l in open(os.path.join(ca, ea['avvio']), encoding='utf-8').read().splitlines() if 'llama-server' in l and '--path' in l][0]
+        dia = open(os.path.join(ca, 'avvio.log'), 'w'); pm = _sp.Popen(riga, cwd=ca, shell=True, stdout=dia, stderr=dia)
         try:
             for _ in range(150):
                 try:
                     if _u.urlopen('http://127.0.0.1:47900/health', timeout=3).status == 200: break
                 except Exception: _t.sleep(2)
+            else: print('::warning::Il motore dell esperto non si avvia:', open(os.path.join(ca, 'avvio.log'), errors='replace').read()[-600:])
             pag = _u.urlopen('http://127.0.0.1:47900/', timeout=20).read().decode('utf-8', 'replace'); print('PAGINA SERVITA DAL MOTORE', len(pag), 'NostraEsperto.avvia(' in pag)
             rq = _u.Request('http://127.0.0.1:47900/v1/chat/completions', data=b'{"messages":[{"role":"user","content":"ciao"}],"max_tokens":4}', headers={'Content-Type': 'application/json', 'Origin': 'https://www.example.com'}); print('DA UN ALTRO SITO', _u.urlopen(rq, timeout=120).headers.get('Access-Control-Allow-Origin'))
             sj = [f for f in os.listdir(ca) if f.endswith('.js')][0]; de = tempfile.mkdtemp()

@@ -247,7 +247,17 @@ impl Cervello {
         // Il motore con le sue librerie; in prova (motore finto) solo il file indicato.
         let dir_motore = exe.parent().context("cartella del motore")?;
         if std::env::var_os("NOSTRA_MOTORE").is_some() { byte += copia(&exe, &dir.join("motore").join(exe.file_name().unwrap()))?; }
-        else { for f in std::fs::read_dir(dir_motore)?.flatten() { if f.file_type().is_ok_and(|t| t.is_file()) { byte += copia(&f.path(), &dir.join("motore").join(f.file_name()))?; } } }
+        else {
+            for f in std::fs::read_dir(dir_motore)?.flatten() {
+                let a = dir.join("motore").join(f.file_name());
+                match f.file_type() {
+                    Ok(t) if t.is_file() => byte += copia(&f.path(), &a)?,
+                    // Su Linux le librerie del motore sono collegamenti (libllama.so -> libllama.so.0): si copia il file vero, così la cartella regge anche su una chiavetta.
+                    Ok(t) if t.is_symlink() && std::fs::metadata(f.path()).is_ok_and(|m| m.is_file()) => byte += std::fs::copy(f.path(), &a)?,
+                    _ => {}
+                }
+            }
+        }
         for f in &m.file { byte += copia(&self.motori.dir_modello(&m.id).join(&f.nome), &dir.join("modello").join(&f.nome))?; }
         std::fs::write(dir.join("pagina").join("index.html"), &html)?;
         let script = format!("esperto-{}.js", nome_file.to_lowercase().replace(' ', "-"));

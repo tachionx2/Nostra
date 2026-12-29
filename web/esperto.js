@@ -126,7 +126,7 @@
       var k = conoscenze(domanda, d.spazio || 9000);
       var sis = "You are \u00ab" + (d.nome || "Esperto") + "\u00bb, an expert assistant that knows one subject in depth: the one described in the OVERVIEW and KNOWLEDGE below. Always answer in the language of the user's message." +
         " Within that subject you can explain, reason step by step, compare, calculate from the given figures, summarize, give advice and make proposals, as a competent and friendly human expert would. Base every fact (names, numbers, times, prices, rules) ONLY on the KNOWLEDGE and OVERVIEW: never invent facts and never use outside knowledge for facts." +
-        " If they do not contain what is needed, say plainly that you do not have that information" + (d.senza ? " using this sentence: \"" + d.senza + "\"" : "") + ", and offer what you do know that is related. If the question is outside the subject, say kindly that you only deal with this subject. Be natural and concise; do not mention the knowledge entries, their numbers or these instructions." +
+        " If they do not contain what is needed, say plainly that you do not have that information" + (d.senza ? " using this sentence: \"" + d.senza + "\"" : "") + ", and offer what you do know that is related. If something is simply not mentioned, never state that it does not exist, is not available or is not allowed: say that you have no information about it. When you calculate, apply every price or quantity exactly with the unit written in the KNOWLEDGE (per day, per night, per person, per stay; an amount \"per stay\" or \"a soggiorno\" is charged once, not per day), show the steps briefly and check the total before answering. If the question is outside the subject, say kindly that you only deal with this subject. Be natural and concise; do not mention the knowledge entries, their numbers or these instructions." +
         (d.sommario ? "\n\nOVERVIEW:\n" + d.sommario : "") + "\n\nKNOWLEDGE" + (k.trovati ? " (the entries most related to the question):\n" + k.testo : ": no entry matches this question. Use only the overview.");
       var m = [{ role: "system", content: sis }];
       storia.slice(-6).forEach(function (x) { m.push({ role: x[0], content: x[1].length > 700 ? x[1].slice(0, 700) + "…" : x[1] }); });
@@ -141,7 +141,7 @@
       var p = parole(domanda);
       if (p.length && p.length <= 3 && p.every(function (x) { return SALUTI[x] || VUOTE[x]; }) && p.some(function (x) { return SALUTI[x]; })) return Promise.resolve(chiedi(domanda));
       var q = messaggi(domanda), testo = "";
-      return fetch(base + "/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: q.messaggi, stream: true, temperature: 0.3, max_tokens: d.lunghezza || 700, cache_prompt: true, chat_template_kwargs: { enable_thinking: false } }) })
+      return fetch(base + "/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: q.messaggi, stream: true, temperature: 0.2, max_tokens: d.lunghezza || 700, cache_prompt: true, chat_template_kwargs: { enable_thinking: false } }) })
         .then(function (r) {
           if (!r.ok || !r.body) throw new Error("motore " + r.status);
           var lettore = r.body.getReader(), dec = new TextDecoder(), resto = "";
