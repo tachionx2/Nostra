@@ -57,6 +57,20 @@ try:
     # sintesi per trasferire un progetto, scritta da un modello vero
     pr = api("progetti")[0]["progetti"]; v = api("sintesi", tipo="progetto", id=pr[-1]["id"]); idf = next(x["file"] for x in v if "file" in x)
     doc = b"".join(base64.b64decode(x["b"]) for x in api("file_leggi", id=idf) if "b" in x).decode(); print("SINTESI", len(doc.split()), "parole,", doc.count("\n## "), "sezioni |", doc[:500].replace("\n", " "))
+    # Esperto con il modello vero: le schede scritte dal modello piccolo e le risposte del file esportato. Informativo: dipende dal modello.
+    try:
+        pe = api('progetto_salva', nome='Casa Torre')[0]['id']
+        api('documento_aggiungi', progetto=pe, nome='Regolamento.txt', testo='Regolamento della casa vacanze Casa Torre. Il check-in si fa dalle 15:00 alle 20:00; chi arriva più tardi deve avvisare al numero 0171 555 010. Il check-out è entro le 10:30. La colazione è inclusa nel prezzo e si serve dalle 7:30 alle 10:00 nella sala al piano terra. Il parcheggio privato costa 8 euro al giorno e va prenotato. I cani di piccola taglia sono ammessi con un supplemento di 10 euro a soggiorno. La spiaggia più vicina è a 600 metri. Nelle camere è vietato fumare. Il wifi è gratuito: la password è scritta sul cartoncino in camera.')
+        import time as _t; t0 = _t.time(); ve = api('esperto_cuoci', tipo='progetto', id=pe); se = api('esperto', tipo='progetto', id=pe)[0]
+        sc = api('esperto_schede', tipo='progetto', id=pe)[0]['schede']
+        print('ESPERTO', se['schede'], 'schede,', se['aperte'], 'aperte, in', round(_t.time() - t0), 's |', ' || '.join(x['domanda'] + ' -> ' + x['risposta'][:70] for x in sc[:8]).replace('\n', ' '))
+        fe = api('esperto_esporta', tipo='progetto', id=pe)[0]['file']
+        js = b''.join(base64.b64decode(x['b']) for x in api('file_leggi', id=fe[1]['id']) if 'b' in x)
+        import tempfile, subprocess as _sp; de = tempfile.mkdtemp(); open(os.path.join(de, 'e.js'), 'wb').write(js)
+        open(os.path.join(de, 'p.js'), 'w').write("const e=require('./e.js');for(const q of ['a che ora posso arrivare?','la colazione è compresa?','posso portare il cane?','quanto costa il parcheggio?','si può fumare in camera?','avete una piscina?']){const r=e.chiedi(q);console.log(q+' => '+r.tipo+': '+r.testo.replace(/\\n/g,' ').slice(0,90))}")
+        print('ESPERTO ESPORTATO', len(js), 'byte\n' + _sp.run(['node', os.path.join(de, 'p.js')], capture_output=True, text=True, encoding='utf-8').stdout)
+        if se['schede'] < 3: print('::warning::Il modello piccolo ha scritto poche schede per l esperto:', se['schede'])
+    except Exception as e: print('::warning::Prova dell esperto non riuscita:', str(e)[:300])
     # Riferimenti incrociati con il modello vero: una chat nuova risponde usando un'altra chat collegata. Informativo: dipende dal modello.
     try:
         ca = api('chat_invia', testo='Prendi nota: il codice del cancello è 4729 e il custode si chiama Ottavio.', cerca='no')[0]['chat']

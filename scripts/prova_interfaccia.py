@@ -178,6 +178,35 @@ function main(replicad, params) { const { drawRoundedRectangle, makeCylinder } =
     g.click("#menu"); g.click("[data-v=persone]"); g.wait_for_timeout(500); g.click("[data-ag]"); g.wait_for_selector(".qr svg",timeout=15000); g.wait_for_timeout(300); g.screenshot(path="foto/s4.png")
     c2=b.new_context(viewport={"width":1280,"height":800},color_scheme="dark"); q=c2.new_page(); q.goto(url); q.wait_for_selector("#chatlista .voce"); q.click("#chatlista .voce >> nth=-1"); q.wait_for_timeout(900); q.screenshot(path="foto/s5.png")
     x=c2.new_page(); x.goto(url.split("#")[0].replace("127.0.0.1","localhost")); 
+    # Esperto: schede preparate dal modello, addestramento, prova ed esportazione di un file che risponde da solo
+    try:
+        ex=api("progetto_salva",nome="Casa Torre")["id"]; api("documento_aggiungi",progetto=ex,nome="Regolamento.txt",testo="Regolamento della casa. Il check-in è dalle 15:00 alle 20:00 e il check-out entro le 10:30. Il parcheggio privato costa 8 euro al giorno e va prenotato. La spiaggia più vicina è a 600 metri dalla casa.")
+        x=g.context.new_page(); x.on("pageerror",lambda e: err.append("JS esperto "+str(e))); scaricati=[]; x.on("download",lambda d: scaricati.append(d)); x.goto(url); x.wait_for_selector("#comp textarea")
+        def allesperto():
+            x.evaluate("document.querySelector('#nav [data-v=progetti]').click()"); x.wait_for_selector(f"[data-p='{ex}']"); x.click(f"[data-p='{ex}']"); x.click("[data-s=imp]"); x.click("#pex"); x.wait_for_selector("dialog[open] #exs")
+        allesperto(); ok("1 parte da leggere" in x.inner_text("#exs") and "1 fonte" in x.inner_text("#exs"),"esperto: stato prima della preparazione ("+x.inner_text("#exs")+")"); x.screenshot(path="foto/e1-esperto.png")
+        x.click("#exc"); x.wait_for_selector(".mess[data-t] .md >> text=è pronto",timeout=60000); x.wait_for_selector(".mess[data-t] [data-sc]"); ok(x.locator(".mess[data-t] [data-sc]").count()==2 and "scartato 1" in x.locator(".mess[data-t] .md").last.inner_text(),"esperto: preparato dal modello, con i due file nella chat"); x.screenshot(path="foto/e2-pronto.png")
+        allesperto(); ok("2 schede" in x.inner_text("#exs") and "tutto letto" in x.inner_text("#exs") and "1 domanda senza risposta" in x.inner_text("#exs"),"esperto: stato dopo la preparazione ("+x.inner_text("#exs")+")")
+        x.click("#exa"); x.wait_for_selector("#adqr"); ok("animali" in x.inner_text("#adq"),"addestramento: propone la domanda che manca"); x.fill("#adqr","Sì, i cani di piccola taglia sono benvenuti."); x.click("#adqs"); finche(lambda: x.locator("#adqr").count()==0,"risposta salvata")
+        x.fill("#add","C'è il wifi?"); x.fill("#adr","Sì, gratuito in tutta la casa."); x.click("#ads"); finche(lambda: "(4)" in x.locator("#adt summary").inner_text(),"scheda aggiunta"); x.click("#adt summary"); x.screenshot(path="foto/e3-addestra.png")
+        x.locator("[data-am]").first.click(); ok(x.input_value("#add")!="" and x.inner_text("#ads")=="Salva la modifica","addestramento: una scheda si può correggere"); x.click("#adx")
+        x.locator("dialog[open]").last.locator(".fine button").click(); finche(lambda: "4 schede" in x.inner_text("#exs"),"stato aggiornato"); ok("2 insegnate da te" in x.inner_text("#exs"),"addestramento: risposte insegnate contate ("+x.inner_text("#exs")+")")
+        x.click("dialog[open] details summary"); x.fill("#exsa","Benvenuti a Casa Torre!"); x.fill("#exse","Per questo scrivete a info@example.com")
+        x.click("#exp"); x.wait_for_selector("#expr input"); ok("Benvenuti a Casa Torre!" in x.locator("#expr .m.lui").first.inner_text(),"prova: saluto personalizzato")
+        def chiedi(pg,q): n=pg.locator(".m.lui").count(); pg.fill("input[placeholder^='Scrivi una domanda']",q); pg.keyboard.press("Enter"); finche(lambda: pg.locator(".m.lui").count()>n,"risposta dell'esperto"); return pg.locator(".m.lui").last.inner_text()
+        r1=chiedi(x,"a che ora posso arrivare?"); r2=chiedi(x,"quanto dista la spiaggia"); r3=chiedi(x,"avete una piscina?")
+        ok("15:00" in r1 and "600 metri" in r2 and "info@example.com" in r3,"prova nell'app: risponde da schede e documenti, e ammette quando non sa (%s | %s | %s)"%(r1[:40],r2[:40],r3[:40])); x.screenshot(path="foto/e4-prova.png")
+        x.locator("dialog[open]").last.locator(".fine button").click(); x.click("#exe"); x.wait_for_selector("dialog[open] code"); finche(lambda: len(scaricati)==2,"due file scaricati")
+        nomi=sorted(d.suggested_filename for d in scaricati); ok(nomi==["Esperto - Casa Torre.html","esperto-casa-torre.js"],"esportazione: pagina e script scaricati "+str(nomi)); x.screenshot(path="foto/e5-esportato.png")
+        for d in scaricati: d.save_as(D+"/"+d.suggested_filename)
+        # la pagina esportata aperta da sola, come file, senza rete: nessuna richiesta deve partire
+        cs=b.new_context(viewport={"width":390,"height":760},offline=True); y=cs.new_page(); rich=[]; y.on("request",lambda r: rich.append(r.url)); y.on("pageerror",lambda e: err.append("JS pagina esperto "+str(e))); y.goto("file://"+D+"/Esperto - Casa Torre.html"); y.wait_for_selector("input")
+        a1=chiedi(y,"posso portare il mio cane?"); a2=chiedi(y,"quanto costa il parcheggio"); a3=chiedi(y,"c'è il wi-fi?"); a4=chiedi(y,"chi ha vinto il campionato?")
+        ok("piccola taglia" in a1 and "8 euro" in a2 and "gratuito" in a3 and "info@example.com" in a4 and len(rich)==1,"pagina esportata: risponde da sola, senza rete e senza modello (%d richieste)"%len(rich)); y.screenshot(path="foto/e6-pagina.png")
+        # lo script dentro una pagina qualunque: compare il pulsante e la chat si apre
+        open(D+"/sito.html","w").write("<!doctype html><meta charset=utf-8><title>Sito</title><h1>Il mio sito</h1><script src='esperto-casa-torre.js'></script>"); y.goto("file://"+D+"/sito.html"); y.click("button.bo"); y.wait_for_selector(".pa.si input"); a5=chiedi(y,"orario del check-in")
+        ok("15:00" in a5 and y.evaluate("NostraEsperti[Object.keys(NostraEsperti)[0]].chiedi('parcheggio').testo").count("8 euro")==1,"script in un sito: pulsante, chat e uso da programma"); y.screenshot(path="foto/e7-sito.png"); cs.close(); x.close()
+    except Exception as e: ok(False,"esperto "+str(e)[:500])
     # Telefono collegato al PC: il ponte dell'app rifatto nel browser, con un PC gia' abbinato. Chat, progetti e riferimenti sono quelli del PC; Whisper del PC si sceglie dal telefono.
     try:
         G=url.split("g=")[1]
@@ -196,6 +225,12 @@ fetch('/api',{method:'POST',headers:{'x-nostra':'%s'},body:JSON.stringify(m.req)
         cid=json.loads(g.request.post(url.split("#")[0]+"api",headers={"x-nostra":G},data=json.dumps({"op":"chat_elenco"})).text().splitlines()[0])["chat"][0]["id"]; lg=json.loads(g.request.post(url.split("#")[0]+"api",headers={"x-nostra":G},data=json.dumps({"op":"legami","di":cid})).text().splitlines()[0])
         ok(len(lg.get("legami",[]))==1,"il riferimento messo dal telefono sta sul PC (%s)"%str(lg)[:120])
         g.reload(); g.wait_for_selector("#chatlista .voce",state="attached"); ok(g.locator(f"#chatlista [data-c='{cid}']").count()==1,"la chat fatta dal telefono compare anche sul PC")
+        # l'esperto di una chat del PC, gestito dal telefono collegato: stato, una risposta insegnata, prova
+        t.click("#opz"); t.click("#oex"); t.wait_for_selector("dialog[open] #exs"); ok("fonte" in t.inner_text("#exs"),"telefono collegato: esperto della chat del PC ("+t.inner_text("#exs")+")")
+        t.click("#exa"); t.fill("#add","Chi chiamo per l'assistenza?"); t.fill("#adr","Il numero verde 800 000 000, dal lunedì al venerdì."); t.click("#ads"); finche(lambda: "(1)" in t.locator("#adt summary").inner_text(),"scheda dal telefono"); t.locator("dialog[open]").last.locator(".fine button").click()
+        t.click("#exp"); t.wait_for_selector("#expr input"); t.fill("#expr input","chi posso chiamare per assistenza?"); t.keyboard.press("Enter"); finche(lambda: t.locator("#expr .m.lui").count()>1,"risposta esperto dal telefono")
+        ok("800 000 000" in t.locator("#expr .m.lui").last.inner_text() and "chiedi:pc:esperto_prova" in t.evaluate("window.__nativi"),"telefono collegato: l'esperto si addestra e si prova dal telefono, sui dati del PC")
+        t.locator("dialog[open]").last.locator(".fine button").click(); t.locator("dialog[open]").last.locator(".fine button").click()
         # un progetto del PC: riferimenti gestiti dal telefono
         pj=json.loads(g.request.post(url.split("#")[0]+"api",headers={"x-nostra":G},data=json.dumps({"op":"progetti"})).text().splitlines()[0])["progetti"]
         if pj:

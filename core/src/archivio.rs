@@ -6,7 +6,7 @@ use super::opera::{blocchi, parole, Penna};
 /// Dopo quanti giorni il cestino si svuota da solo.
 const GIORNI_CESTINO: i64 = 30;
 
-fn data(t: i64) -> String {
+pub(super) fn data(t: i64) -> String {
     // Giorno civile da secondi Unix (algoritmo di Howard Hinnant), senza dipendenze.
     let z = t.div_euclid(86400) + 719468;
     let era = z.div_euclid(146097);
@@ -26,6 +26,7 @@ impl Cervello {
     }
 
     pub(super) fn chat_distruggi(&self, id: &str) -> Result<()> {
+        self.esperto_distruggi(id);
         self.ferma(id);
         self.db.fai("DELETE FROM conversazioni WHERE id=?", &[&id])?;
         self.db.fai("DELETE FROM stati WHERE tipo='chat' AND id=?", &[&id])?;
@@ -34,6 +35,7 @@ impl Cervello {
     }
 
     pub(super) fn progetto_distruggi(&self, id: &str) -> Result<()> {
+        self.esperto_distruggi(id);
         for c in self.db.righe("SELECT id FROM conversazioni WHERE progetto=?", &[&id])? { self.db.fai("DELETE FROM stati WHERE tipo='chat' AND id=?", &[&s(&c, "id")])?; }
         self.db.fai("DELETE FROM brani WHERE progetto=?", &[&id])?;
         self.db.fai("DELETE FROM progetti WHERE id=?", &[&id])?;

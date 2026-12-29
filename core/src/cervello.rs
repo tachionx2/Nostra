@@ -43,6 +43,8 @@ pub enum Esito {
 mod opera;
 #[path = "film.rs"]
 mod film;
+#[path = "esperto.rs"]
+mod esperto;
 #[path = "archivio.rs"]
 mod archivio;
 
@@ -298,6 +300,46 @@ impl Cervello {
     fn conversazione(&self, chi: &Chi, id: &str) -> Result<Value> {
         self.db.riga("SELECT * FROM conversazioni WHERE id=? AND utente=?", &[&id, &chi.id])?.ok_or_else(|| anyhow!("chat non trovata"))
     }
+    /// Trascrive un file audio con Whisper sul PC: (testo, nome del modello).
+    async fn trascrivi_file(&self, audio: &std::path::Path, lingua: &str, secondi: u64) -> Result<(String, String)> {
+        let c = self.catalogo();
+        let m = c.modelli.iter().filter(|m| m.tipo == "voce" && self.motori.installato(m)).max_by_key(|m| m.byte()).cloned().context("per il riconoscimento vocale locale installa un modello Whisper dalla pagina Modelli")?;
+        let exe = self.motori.eseguibile("whisper").context("il motore di riconoscimento vocale non è installato")?;
+        let lingua: String = lingua.chars().take(2).filter(|c| c.is_ascii_lowercase()).collect();
+        let mut cmd = crate::motori::comando(&exe);
+        cmd.arg("-m").arg(self.motori.dir_modello(&m.id).join(&m.file[0].nome)).arg("-f").arg(audio).args(["-l", if lingua.len() == 2 { &lingua } else { "auto" }, "-nt", "-np"]).args(&m.argomenti);
+        cmd.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).kill_on_drop(true);
+        let o = tokio::time::timeout(Duration::from_secs(secondi), cmd.output()).await.map_err(|_| anyhow!("il riconoscimento vocale ha impiegato troppo tempo"))?.context("avvio del riconoscimento vocale")?;
+        ensure!(o.status.success(), "riconoscimento vocale non riuscito: {}", String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("").chars().take(200).collect::<String>());
+        // Whisper annota rumori e silenzi tra parentesi: non sono parole dette.
+        let t = String::from_utf8_lossy(&o.stdout).lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+        let t = regex::Regex::new(r"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*").unwrap().replace_all(&t, " ").split_whitespace().collect::<Vec<_>>().join(" ");
+        Ok((t, m.nome))
+    }
+    /// Il parlato di un audio o di un video come testo, per usarlo tra i documenti di un progetto.
+    async fn parlato_di(&self, nome: &str, percorso: &std::path::Path) -> Result<String> {
+        ensure!(!self.op.telefono, "audio e video si possono aggiungere come documenti dal PC, che li trascrive con Whisper");
+        let est = nome.rsplit('.').next().unwrap_or("").to_lowercase();
+        let wav = self.op.dir.join("tmp").join(format!("doc-{}.wav", casuale(6)));
+        std::fs::create_dir_all(wav.parent().unwrap())?;
+        let ff = programmi::trova("ffmpeg", self.db.impostazione("programma.ffmpeg"));
+        let diretto = ["wav", "mp3", "ogg", "flac"].contains(&est.as_str());
+        let sorgente = if let Some(ff) = ff {
+            let mut c = crate::motori::comando(&ff);
+            c.args(["-y", "-v", "error", "-i"]).arg(percorso).args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"]).arg(&wav).stdin(std::process::Stdio::null()).kill_on_drop(true);
+            let o = tokio::time::timeout(Duration::from_secs(1800), c.output()).await.map_err(|_| anyhow!("la conversione dell'audio ha impiegato troppo tempo"))??;
+            ensure!(o.status.success() && wav.exists(), "non riesco a leggere l'audio di questo file: {}", String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("").chars().take(160).collect::<String>());
+            wav.clone()
+        } else {
+            ensure!(diretto, "per trascrivere questo formato serve FFmpeg: installalo dalla pagina Programmi (senza, vanno bene WAV, MP3, OGG e FLAC)");
+            percorso.to_path_buf()
+        };
+        let t = self.trascrivi_file(&sorgente, "", 4 * 3600).await;
+        let _ = std::fs::remove_file(&wav);
+        let t = t?.0;
+        ensure!(t.split_whitespace().count() >= 3, "in questo file non ho riconosciuto parlato");
+        Ok(format!("Trascrizione del parlato di {nome}\n\n{t}"))
+    }
     fn file_di(&self, chi: &Chi, id: &str) -> Result<(Value, PathBuf)> {
         ensure!(id.len() == 16 && id.chars().all(|c| c.is_ascii_hexdigit()), "file non trovato");
         let f = self.db.riga("SELECT * FROM file WHERE id=? AND utente=?", &[&id, &chi.id])?.ok_or_else(|| anyhow!("file non trovato"))?;
@@ -387,26 +429,15 @@ impl Cervello {
             }
             "trascrivi" => {
                 ensure!(!self.op.telefono, "sul telefono si usa il riconoscimento vocale di Android");
-                let c = self.catalogo();
-                let m = c.modelli.iter().filter(|m| m.tipo == "voce" && self.motori.installato(m)).max_by_key(|m| m.byte()).cloned().context("per il riconoscimento vocale locale installa un modello Whisper dalla pagina Modelli")?;
-                let exe = self.motori.eseguibile("whisper").context("il motore di riconoscimento vocale non è installato")?;
                 let audio = codice::da_b64(s(&r, "audio")).context("audio non valido")?;
                 ensure!(audio.len() > 44 && audio.len() < 40_000_000 && audio.starts_with(b"RIFF"), "audio non valido");
                 let wav = self.op.dir.join("tmp").join(format!("voce-{}.wav", casuale(6)));
                 std::fs::create_dir_all(wav.parent().unwrap())?;
                 tokio::fs::write(&wav, &audio).await?;
-                let lingua: String = s(&r, "lingua").chars().take(2).filter(|c| c.is_ascii_lowercase()).collect();
-                let mut cmd = crate::motori::comando(&exe);
-                cmd.arg("-m").arg(self.motori.dir_modello(&m.id).join(&m.file[0].nome)).arg("-f").arg(&wav).args(["-l", if lingua.len() == 2 { &lingua } else { "auto" }, "-nt", "-np"]).args(&m.argomenti);
-                cmd.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).kill_on_drop(true);
-                let o = tokio::time::timeout(Duration::from_secs(180), cmd.output()).await;
+                let t = self.trascrivi_file(&wav, s(&r, "lingua"), 180).await;
                 let _ = std::fs::remove_file(&wav);
-                let o = o.map_err(|_| anyhow!("il riconoscimento vocale ha impiegato troppo tempo"))?.context("avvio del riconoscimento vocale")?;
-                ensure!(o.status.success(), "riconoscimento vocale non riuscito: {}", String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("").chars().take(200).collect::<String>());
-                // Whisper annota rumori e silenzi tra parentesi: non sono parole dette.
-                let t = String::from_utf8_lossy(&o.stdout).lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
-                let t = regex::Regex::new(r"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*").unwrap().replace_all(&t, " ").split_whitespace().collect::<Vec<_>>().join(" ");
-                Ok(Esito::Uno(json!({"testo": t, "modello": m.nome})))
+                let (t, m) = t?;
+                Ok(Esito::Uno(json!({"testo": t, "modello": m})))
             }
             // Riferimenti incrociati: una chat o un progetto può attingere ad altre chat e ad altri progetti.
             "legami" => {
@@ -440,6 +471,15 @@ impl Cervello {
                 // Una nuova chat il cui risultato è il documento di passaggio di consegne.
                 let (tipo, titolo) = if s(&r, "tipo") == "progetto" { ("progetto", s(&self.progetto(chi, di, false)?, "nome").to_string()) } else { ("chat", s(&self.conversazione(chi, di)?, "titolo").to_string()) };
                 let mut q = json!({"testo": format!("Prepara la sintesi per trasferire {} «{titolo}»", if tipo == "progetto" { "il progetto" } else { "la chat" }), "compito": "chat", "cerca": "no", "_sintesi": {"tipo": tipo, "id": di}});
+                if !s(&r, "modello").is_empty() { q["modello"] = r["modello"].clone(); }
+                self.chat_invia(chi, &q).await
+            }
+            "esperto" | "esperto_schede" | "esperto_scheda" | "esperto_scheda_togli" | "esperto_imposta" | "esperto_prova" | "esperto_esporta" => Ok(Esito::Uno(self.esperto_op(chi, &r)?)),
+            "esperto_cuoci" => {
+                // Come la sintesi: una chat di servizio che lavora anche ad app chiusa.
+                let tipo = if s(&r, "tipo") == "progetto" { "progetto" } else { "chat" };
+                let nome = self.esperto_stato(chi, tipo, s(&r, "id"))?["nome"].as_str().unwrap_or("").to_string();
+                let mut q = json!({"testo": format!("Prepara l'esperto di «{nome}»"), "compito": "chat", "cerca": "no", "_esperto": {"tipo": tipo, "id": s(&r, "id")}});
                 if !s(&r, "modello").is_empty() { q["modello"] = r["modello"].clone(); }
                 self.chat_invia(chi, &q).await
             }
@@ -503,6 +543,8 @@ impl Cervello {
                 let (t, tipo) = if !s(&r, "link").is_empty() {
                     let x = fonti::pagina(s(&r, "link")).await.map_err(|e| anyhow!("non riesco a leggere la pagina: {e}"))?;
                     (format!("Fonte: {}\n\n{}", s(&x, "url"), s(&x, "testo_intero")), "documento")
+                } else if r["file"].is_string() && ["wav", "mp3", "ogg", "flac", "m4a", "aac", "opus", "wma", "mp4", "mkv", "mov", "webm", "avi", "m4v"].contains(&nome.rsplit('.').next().unwrap_or("").to_lowercase().as_str()) {
+                    (self.parlato_di(&nome, &self.file_di(chi, s(&r, "file"))?.1).await?, "documento")
                 } else if r["file"].is_string() {
                     let dati = std::fs::read(self.file_di(chi, s(&r, "file"))?.1)?;
                     let n = nome.clone();
@@ -1249,6 +1291,7 @@ impl Cervello {
         }
 
         if let Some(x) = r.get("_sintesi") { return self.sintesi(chi, conv, x, m, motore, v).await }
+        if let Some(x) = r.get("_esperto") { return self.esperto_cuoci(chi, conv, x, m, motore, v).await }
         // Opere lunghe: libri e traduzioni intere, scritti in autonomia un pezzo alla volta.
         if prog.is_none_or(|p| s(p, "tipo") == "chat") {
             let istr = prog.map(|p| s(p, "istruzioni")).unwrap_or("");

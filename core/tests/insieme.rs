@@ -520,3 +520,99 @@ async fn riferimenti_e_voce_locale() {
     assert_eq!(tel.di(json!({"op": "voce_locale"})).await[0]["pronta"], true);
     assert_eq!(tel.di(json!({"op": "trascrivi", "audio": audio, "lingua": "it-IT"})).await[0]["testo"], "Quanto dura la garanzia?");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn esperto_cotto_ed_esportato() {
+    let b = banco();
+    let c = &b.c;
+    let chi = c.proprietario().unwrap();
+    let e = |r: Value| { let (c, chi) = (c.clone(), chi.clone()); async move { match c.esegui(&chi, r).await { Ok(x) => tutto(x).await, Err(e) => vec![json!({"errore": e.to_string()})] } } };
+    let p = e(json!({"op": "progetto_salva", "nome": "B&B La Torre", "istruzioni": ""})).await[0]["id"].as_str().unwrap().to_string();
+    // senza conoscenze non c'è niente da esportare
+    assert!(e(json!({"op": "esperto_esporta", "tipo": "progetto", "id": p})).await[0]["errore"].as_str().unwrap().contains("non sa ancora niente"));
+    e(json!({"op": "documento_aggiungi", "progetto": p, "nome": "Regolamento.txt", "testo": "Regolamento della casa. Il check-in è dalle 15:00 alle 20:00 e il check-out entro le 10:30. Il parcheggio privato costa 8 euro al giorno e va prenotato. La spiaggia più vicina è a 600 metri dalla casa."})).await;
+    let st = &e(json!({"op": "esperto", "tipo": "progetto", "id": p})).await[0];
+    assert_eq!((st["fonti"].as_i64(), st["blocchi"].as_i64(), st["letti"].as_i64(), st["schede"].as_i64()), (Some(1), Some(1), Some(0), Some(0)), "{st}");
+    // la cottura: schede dal documento, senza quella con il numero inventato, più una domanda aperta
+    let v = e(json!({"op": "esperto_cuoci", "tipo": "progetto", "id": p})).await;
+    assert_eq!(v.last().unwrap()["esito"], "ok", "{:?}", v.last());
+    assert!(testo(&v).contains("è pronto") && testo(&v).contains("scartato 1"), "{}", testo(&v));
+    assert!(v.iter().any(|x| x["file_tutti"].as_array().is_some_and(|a| a.len() == 2)), "{v:?}");
+    let st = &e(json!({"op": "esperto", "tipo": "progetto", "id": p})).await[0];
+    assert_eq!((st["schede"].as_i64(), st["aperte"].as_i64(), st["letti"].as_i64()), (Some(2), Some(1), Some(1)), "{st}");
+    // la chat di servizio non diventa conoscenza, e una seconda cottura non rilegge nulla
+    let v = e(json!({"op": "esperto_cuoci", "tipo": "progetto", "id": p})).await;
+    assert!(testo(&v).contains("(0 nuove)"), "{}", testo(&v));
+    assert_eq!(e(json!({"op": "esperto", "tipo": "progetto", "id": p})).await[0]["fonti"], 1);
+    // addestramento: si risponde alla domanda aperta e si aggiunge una scheda a mano
+    let sc = e(json!({"op": "esperto_schede", "tipo": "progetto", "id": p})).await[0]["schede"].as_array().unwrap().clone();
+    assert_eq!(sc[0]["origine"], "d", "{sc:?}");
+    e(json!({"op": "esperto_scheda", "tipo": "progetto", "id": p, "scheda": sc[0]["id"], "domanda": sc[0]["domanda"], "risposta": "Sì, i cani di piccola taglia sono benvenuti."})).await;
+    let st = &e(json!({"op": "esperto_scheda", "tipo": "progetto", "id": p, "domanda": "C'è il wifi?", "risposta": "Sì, gratuito in tutta la casa. La password è sul tavolo."})).await[0];
+    assert_eq!((st["insegnate"].as_i64(), st["aperte"].as_i64()), (Some(2), Some(0)), "{st}");
+    // una «risposta approvata» del progetto vale come scheda insegnata e non viene riletta dal modello
+    e(json!({"op": "documento_aggiungi", "progetto": p, "nome": "Si può fumare?", "testo": "Domanda: Si può fumare?\nRisposta: Solo in giardino.", "tipo": "risposta"})).await;
+    let st = &e(json!({"op": "esperto", "tipo": "progetto", "id": p})).await[0];
+    assert_eq!((st["insegnate"].as_i64(), st["fonti"].as_i64(), st["blocchi"].as_i64()), (Some(3), Some(1), Some(1)), "{st}");
+    e(json!({"op": "esperto_imposta", "tipo": "progetto", "id": p, "saluto": "Benvenuti alla Torre!", "senza": "Per questo scrivete a info@example.com", "colore": "#0a7"})).await;
+    // un altro utente non lo vede
+    let altro = nostra_core::Chi { id: "nessuno".into(), ..chi.clone() };
+    assert!(c.esegui(&altro, json!({"op": "esperto", "tipo": "progetto", "id": p})).await.is_err());
+    // esportazione: pagina e script, che rispondono da soli
+    let x = &e(json!({"op": "esperto_esporta", "tipo": "progetto", "id": p})).await[0];
+    assert_eq!((x["schede"].as_i64(), x["file"].as_array().unwrap().len()), (Some(5), 2), "{x}");
+    assert!(e(json!({"op": "esperto_prova", "tipo": "progetto", "id": p})).await[0]["schede"].as_array().unwrap().iter().any(|c| c["q"] == "Si può fumare?" && c["a"] == "Solo in giardino." && c["o"] == "a"));
+    assert!(x["brani"].as_i64().unwrap() >= 1);
+    let leggi = |id: String| { let (c, chi) = (c.clone(), chi.clone()); async move { let mut d = vec![]; for r in tutto(c.esegui(&chi, json!({"op": "file_leggi", "id": id})).await.unwrap()).await { if let Some(b) = r["b"].as_str() { d.extend(nostra_core::codice::da_b64(b).unwrap()); } } String::from_utf8(d).unwrap() } };
+    let html = leggi(x["file"][0]["id"].as_str().unwrap().to_string()).await;
+    let js = leggi(x["file"][1]["id"].as_str().unwrap().to_string()).await;
+    assert!(x["file"][0]["nome"] == "Esperto - BB La Torre.html" && html.starts_with("<!doctype html>") && html.contains("NostraEsperto.avvia({") && html.contains("Benvenuti alla Torre!") && html.contains("600 metri"), "{}", x["file"][0]);
+    assert!(!html.contains("99 euro") && !html.contains("http://") && !html.contains("https://") && !html.contains("src="), "la pagina deve bastare a se stessa");
+    assert!(x["file"][1]["nome"] == "esperto-bb-la-torre.js" && js.contains("module.exports = e"));
+    // senza i brani escono solo le schede
+    let y = &e(json!({"op": "esperto_esporta", "tipo": "progetto", "id": p, "brani": false})).await[0];
+    assert_eq!(y["brani"], 0);
+    assert!(!leggi(y["file"][0]["id"].as_str().unwrap().to_string()).await.contains("600 metri"));
+    // lo script esportato, eseguito davvero: risponde senza modello
+    let dir = std::env::temp_dir().join(format!("nostra-esperto-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("e.js"), &js).unwrap();
+    std::fs::write(dir.join("p.js"), "const e=require('./e.js');const q=['a che ora posso arrivare?','quanto si paga per parcheggiare','avete il wi-fi?','posso portare il cane?','quanto dista la spiaggia?','avete una piscina?','ciao'];console.log(JSON.stringify(q.map(x=>{const r=e.chiedi(x);return [r.tipo,r.testo]})))").unwrap();
+    if let Ok(o) = std::process::Command::new("node").arg(dir.join("p.js")).output() {
+        let r: Vec<(String, String)> = serde_json::from_slice(&o.stdout).unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&o.stderr)));
+        assert!(r[0].0 == "scheda" && r[0].1.contains("15:00"), "{r:?}");
+        assert!(r[1].0 == "scheda" && r[1].1.contains("8 euro"), "{r:?}");
+        assert!(r[2].0 == "scheda" && r[2].1.contains("password"), "{r:?}");
+        assert!(r[3].0 == "scheda" && r[3].1.contains("piccola taglia"), "{r:?}");
+        assert!(r[4].0 == "brano" && r[4].1.contains("600 metri"), "{r:?}");
+        assert!(r[5].0 == "nessuna" && r[5].1.contains("info@example.com"), "{r:?}");
+        assert!(r[6].0 == "saluto" && r[6].1 == "Benvenuti alla Torre!", "{r:?}");
+    } else { eprintln!("node non c'è: lo script esportato non è stato eseguito"); }
+    let _ = std::fs::remove_dir_all(&dir);
+    // un audio tra i documenti: il PC lo trascrive con Whisper e il parlato diventa conoscenza
+    unsafe { std::env::set_var("NOSTRA_WHISPER", PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/finto-whisper.py")) };
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36u32 + 32000).to_le_bytes()); wav.extend(b"WAVEfmt "); wav.extend(16u32.to_le_bytes()); wav.extend(1u16.to_le_bytes()); wav.extend(1u16.to_le_bytes());
+    wav.extend(16000u32.to_le_bytes()); wav.extend(32000u32.to_le_bytes()); wav.extend(2u16.to_le_bytes()); wav.extend(16u16.to_le_bytes()); wav.extend(b"data"); wav.extend(32000u32.to_le_bytes()); wav.extend(vec![0u8; 32000]);
+    let fa = e(json!({"op": "file_carica", "nome": "intervista.wav", "mime": "audio/wav", "dati": nostra_core::codice::b64(&wav)})).await[0]["id"].clone();
+    assert!(e(json!({"op": "documento_aggiungi", "progetto": p, "nome": "intervista.wav", "file": fa})).await[0]["errore"].as_str().unwrap().contains("installa un modello Whisper"));
+    let mw = c.catalogo().modelli.into_iter().find(|m| m.id == "whisper-base").unwrap();
+    let dw = c.motori.dir_modello("whisper-base");
+    std::fs::create_dir_all(&dw).unwrap();
+    for f in mw.file { std::fs::File::create(dw.join(f.nome)).unwrap().set_len(f.byte).unwrap(); }
+    let da = &e(json!({"op": "documento_aggiungi", "progetto": p, "nome": "intervista.wav", "file": fa})).await[0];
+    assert!(da["caratteri"].as_i64().unwrap() > 40, "{da}");
+    assert_eq!(e(json!({"op": "esperto", "tipo": "progetto", "id": p})).await[0]["fonti"], 2);
+    assert!(e(json!({"op": "esperto_prova", "tipo": "progetto", "id": p})).await[0]["brani"].as_array().unwrap().iter().any(|b| b["t"].as_str().unwrap().contains("Quanto dura la garanzia?")));
+
+    // l'esperto di una chat: quello che si è detto nella chat
+    let ch = e(json!({"op": "chat_invia", "testo": "Ricorda: la garanzia del sensore dura 24 mesi dalla consegna e copre i difetti di fabbrica.", "cerca": "no"})).await[0]["chat"].as_str().unwrap().to_string();
+    let v = e(json!({"op": "esperto_cuoci", "tipo": "chat", "id": ch})).await;
+    assert!(testo(&v).contains("è pronto"), "{}", testo(&v));
+    assert_eq!(e(json!({"op": "esperto", "tipo": "chat", "id": ch})).await[0]["schede"], 1);
+    let pk = &e(json!({"op": "esperto_prova", "tipo": "chat", "id": ch})).await[0];
+    assert!(pk["schede"][0]["a"].as_str().unwrap().contains("24 mesi") && pk["brani"].as_array().unwrap().is_empty(), "{pk}");
+    // eliminata davvero la chat, spariscono anche le sue schede
+    e(json!({"op": "chat_elimina", "id": ch, "definitivo": true})).await;
+    assert!(e(json!({"op": "esperto", "tipo": "chat", "id": ch})).await[0]["errore"].is_string());
+}
