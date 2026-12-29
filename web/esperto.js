@@ -69,11 +69,12 @@
     function frasi(testo, ts) {
       var f = testo.replace(/([.!?…])\s+/g, "$1\u0001").split(/\u0001|\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
       if (f.length < 2) return testo.trim();
-      var meglio = 0, punti = -1;
-      f.forEach(function (x, i) { var mio = {}, p = 0; termini(x).forEach(function (t) { mio[t] = 1; }); ts.forEach(function (t) { if (mio[t]) p += idf(t); }); if (p > punti) { punti = p; meglio = i; } });
+      var meglio = 0, punti = -1, voti = [];
+      f.forEach(function (x, i) { var mio = {}, p = 0; termini(x).forEach(function (t) { mio[t] = 1; }); ts.forEach(function (t) { if (mio[t]) p += idf(t); }); voti.push(p); if (p > punti) { punti = p; meglio = i; } });
+      // La frase che risponde, più le vicine solo se parlano anch'esse della domanda (o se da sola sarebbe troppo breve per capirsi).
       var out = f[meglio], j = meglio + 1, k = meglio - 1;
-      if (out.length < 40 && k >= 0) out = f[k] + " " + out;
-      while (j < f.length && out.length + f[j].length < 420) { out += " " + f[j]; j++; }
+      if (k >= 0 && (out.length < 40 || voti[k] >= punti * 0.6)) out = f[k] + " " + out;
+      while (j < f.length && out.length + f[j].length < 420 && (voti[j] > 0 || out.length < 40)) { out += " " + f[j]; j++; }
       return out;
     }
     var prima = [];
