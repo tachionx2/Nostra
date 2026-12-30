@@ -667,7 +667,10 @@ async fn verifica_a_fondo() {
     unsafe { std::env::set_var("NOSTRA_COLLAUDO_SECONDI", "2") };
     let v = e(json!({"op": "chat_invia", "testo": "Scrivi la funzione ciclo", "cerca": "no", "verifica": true})).await;
     let t = testo(&v);
-    assert!(v.last().unwrap()["esito"] == "ok" && t.contains("falliscono ancora") && t.contains("tempo scaduto") && t.contains("dopo 4 correzioni"), "{t}");
+    assert!(v.last().unwrap()["esito"] == "ok" && t.contains("falliscono ancora") && t.contains("tempo scaduto") && t.contains("0 prove su 1 superate dopo 2 correzioni"), "{t}");
+    // una "correzione" che peggiora non viene consegnata: resta la versione che ha superato più prove
+    let t = testo(&e(json!({"op": "chat_invia", "testo": "Scrivi la funzione doppio", "cerca": "no", "verifica": true})).await);
+    assert!(t.contains("Prima versione.") && t.contains("x * 2 if x >= 0") && !t.contains("Peggioro") && t.contains("1 prove su 2 superate") && t.contains("test_negativo") && t.contains("Ti consegno la versione che ha superato più prove"), "{t}");
     unsafe { std::env::remove_var("NOSTRA_COLLAUDO_SECONDI") };
     assert!(!std::fs::read_dir(b.dir.join("tmp")).map(|d| d.flatten().any(|f| f.file_name().to_string_lossy().starts_with("collaudo-"))).unwrap_or(false), "le cartelle di prova vanno tolte");
     // una risposta senza codice né conti resta com'è

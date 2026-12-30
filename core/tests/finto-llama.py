@@ -31,17 +31,20 @@ class H(BaseHTTPRequestHandler):
         # Verifica a fondo: prima una funzione sbagliata, poi (viste le prove fallite) quella giusta; le prove scritte dal "collaudatore"
         elif "meticulous test engineer reviewing" in sis: t = "```python\nfrom soluzione import sconto\ndef test_venti_per_cento():\n    assert vicino(sconto(100, 20), 80)\ndef test_zero():\n    assert sconto(50, 0) == 50\n```"
         elif "meticulous test engineer" in sis and "gira" in ult: t = "```python\nfrom soluzione import gira\ndef test_uno():\n    assert gira() == 1\n```"
+        elif "meticulous test engineer" in sis and "doppio" in ult: t = "```python\nfrom soluzione import doppio\ndef test_positivo():\n    assert doppio(2) == 4\ndef test_negativo():\n    assert doppio(-1) == -2\n```"
         elif "meticulous test engineer" in sis and "JavaScript" in sis: t = "```javascript\ntest('iva al 22', () => assertClose(conIva(100), 122));\ntest('zero', () => assertEqual(conIva(0), 0));\ntest('negativo rifiutato', () => assertThrows(() => conIva(-1)));\n```"
         elif "meticulous test engineer" in sis and "ostinata" in ult: t = "```python\nfrom soluzione import sconto\ndef test_venti_per_cento():\n    assert vicino(sconto(100, 20), 80)\ndef test_zero():\n    assert sconto(50, 0) == 50\ndef test_prova_sbagliata():\n    assert sconto(100, 50) == 60, 'atteso 60'\n```"
         elif "meticulous test engineer" in sis: t = "Ecco le prove.\n```python\nfrom soluzione import sconto\ndef test_venti_per_cento():\n    assert vicino(sconto(100, 20), 80), 'sconto(100, 20) deve dare 80'\ndef test_zero():\n    assert sconto(50, 0) == 50\ndef test_cento():\n    assert sconto(80, 100) == 0\ndef test_negativo_rifiutato():\n    try:\n        sconto(10, -5)\n    except ValueError:\n        return\n    assert False, 'uno sconto negativo deve dare ValueError'\n```"
         elif "meticulous checker of calculations" in sis: t = "```python\ndef test_totale():\n    stated = float('54' if '54' in ANSWER else '34')\n    assert vicino(8 * 3 + 10, stated), 'parcheggio 8 x 3 = 24, cane 10 una volta: 34, non %s' % stated\n```".replace("ANSWER", repr(ult.split("ANSWER:")[1]))
         elif "prove automatiche" in ult and "gira" in str(r["messages"]): t = "```python\ndef gira():\n    return 1\nwhile True:\n    pass\n```"
+        elif "prove automatiche" in ult and "doppio" in str(r["messages"]): t = "Peggioro.\n```python\ndef doppio(x):\n    return 0\n```"
         elif "prove automatiche" in ult and "34" in ult: t = "Parcheggio: 8 × 3 = 24 euro. Cane: 10 euro a soggiorno. Totale = 34 euro."
         elif "prove automatiche" in ult and "sconto" in str(r["messages"]): t = "Ho corretto.\n```python\ndef sconto(prezzo, percento):\n    if percento < 0 or percento > 100:\n        raise ValueError('percentuale non valida')\n    return prezzo * (100 - percento) / 100\n```\nGiri: %d messaggi" % len(r["messages"])
         elif "prove automatiche" in ult and "conIva" in str(r["messages"]): t = "```javascript\nfunction conIva(x) {\n  if (x < 0) throw new Error('negativo');\n  return x * 1.22;\n}\n```"
         elif "funzione sconto" in ult: t = "Ecco la funzione.\n```python\ndef sconto(prezzo, percento):\n    # sbagliata apposta\n    return prezzo - percento\n\nif __name__ == '__main__':\n    print(sconto(100, 20))\n```"
         elif "funzione conIva" in ult: t = "```javascript\nfunction conIva(x) {\n  return x * 1.2;\n}\nconsole.log(conIva(100));\n```"
         elif "tre notti con cane" in ult: t = "Parcheggio: 8 × 3 = 24 euro. Cane: 10 × 3 = 30 euro. Totale = 54 euro."
+        elif "funzione doppio" in ult: t = "Prima versione.\n```python\ndef doppio(x):\n    return x * 2 if x >= 0 else 0\n```"
         elif "funzione ciclo" in ult: t = "```python\ndef gira():\n    return 1\nwhile True:\n    pass\n```"
         elif "overview that an expert assistant keeps in mind" in sis: t = "Questa raccolta descrive il regolamento e i servizi per gli ospiti: arrivo e partenza, parcheggio a pagamento, spiaggia vicina e garanzie, con orari e prezzi indicati nei documenti forniti."
         elif "an expert assistant that knows one subject" in sis:

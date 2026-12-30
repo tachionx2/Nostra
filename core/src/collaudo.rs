@@ -5,7 +5,11 @@ use super::*;
 use super::opera::Penna;
 
 /// Quante volte al massimo si corregge e si riprova.
-pub(super) const GIRI: usize = 4;
+pub(super) const GIRI: usize = 3;
+/// Oltre questo tempo non si comincia un altro giro: si consegna la versione migliore.
+pub(super) const TEMPO: u64 = 600;
+/// Quante prove al massimo si tengono: poche e certe valgono più di molte dubbie.
+const PROVE: usize = 14;
 
 pub(super) enum Collaudo {
     /// Niente da provare, o impossibile provarlo qui: il motivo, da dire all'utente (vuoto = silenzio).
@@ -73,7 +77,7 @@ pub(super) fn codice_da_provare(t: &str) -> (Vec<(String, String)>, &'static str
         let mut meglio: std::collections::HashMap<&str, String> = Default::default();
         for c in re.captures_iter(t) {
             let est = match c[1].to_lowercase().as_str() { "python" | "py" => "py", "javascript" | "js" => "js", _ => continue };
-            if c[2].lines().count() >= 3 && meglio.get(est).is_none_or(|v| v.len() < c[2].len()) { meglio.insert(est, c[2].to_string()); }
+            if c[2].lines().count() >= 2 && meglio.get(est).is_none_or(|v| v.len() < c[2].len()) { meglio.insert(est, c[2].to_string()); }
         }
         if let Some(c) = meglio.remove("py") { file.push(("soluzione.py".into(), c)); }
         else if let Some(c) = meglio.remove("js") { file.push(("soluzione.js".into(), c)); }
@@ -107,12 +111,13 @@ pub(super) fn ripulisci_prove(t: &str, lingua: &str) -> std::result::Result<Stri
     let tagli: Vec<usize> = regex::Regex::new(inizio).unwrap().find_iter(&corpo).map(|m| m.start()).collect();
     let Some(&primo) = tagli.first() else { return Err("nel testo non ci sono prove".into()) };
     let nome = if lingua == "py" { "prove.py" } else { "prove.js" };
-    if controlla(nome, &corpo).is_none() { return Ok(corpo) }
-    // Qualcosa non va: si tiene la testa (import, funzioni d'aiuto) e, una per una, le prove che stanno in piedi.
+    if tagli.len() <= PROVE && controlla(nome, &corpo).is_none() { return Ok(corpo) }
+    // Troppe prove o qualcosa che non va: si tiene la testa (import, funzioni d'aiuto) e, una per una, le prove che stanno in piedi.
     let testa = &corpo[..primo];
     let mut buone = if controlla(nome, testa).is_none() { testa.to_string() } else { testa.lines().filter(|l| l.starts_with("import ") || l.starts_with("from ")).collect::<Vec<_>>().join("\n") + "\n" };
     let (mut tenute, mut errore) = (0, String::new());
     for (i, &da) in tagli.iter().enumerate() {
+        if tenute == PROVE { break }
         let pezzo = &corpo[da..tagli.get(i + 1).copied().unwrap_or(corpo.len())];
         match controlla(nome, &format!("{buone}\n{pezzo}")) {
             None => { buone += pezzo; if !buone.ends_with('\n') { buone.push('\n'); } tenute += 1; }
@@ -179,10 +184,10 @@ impl Cervello {
                 ("You are a meticulous checker of calculations. The assistant answered a question with numeric results. Write Python test functions that recompute, independently and step by step from the data given in the QUESTION, every numeric result stated in the ANSWER, and assert that the stated value is right. Rules: only the standard library; each check is a function named test_<what_it_checks>() with no arguments; write the answer's stated value as a literal and compare it with your own computation using `assert vicino(computed, stated), \"explanation with both numbers\"` (vicino allows 1% tolerance); read the units carefully (per day, per person, once per stay...); 2 to 10 functions; do not print, do not call the functions. Output only one ```python block.".to_string(),
                  format!("QUESTION:\n{}\n\nANSWER:\n{}", domanda.chars().take(3000).collect::<String>(), risposta.chars().take(5000).collect::<String>()))
             } else if lingua == "py" {
-                (format!("You are a meticulous test engineer. Write Python test functions for the code below, which is saved in these files: {}. Import what you need from them (module name = file name without .py). Rules: only the standard library; each test is a function named test_<what_it_checks>() with no arguments, using plain `assert condition, \"message\"`; for floats use `assert vicino(a, b)`; cover the normal cases, edge cases (empty, zero, negative, very large, wrong type where relevant) and at least three realistic examples taken from the user's request; work out every expected value yourself by reasoning from the request, never by calling the code under test; no network, no input(), no deleting or writing files outside the current folder; 6 to 12 small, fast tests, each a few lines long; do not call the functions and do not print. Output only one ```python block.", nomi.join(", ")),
+                (format!("You are a meticulous test engineer. Write Python test functions for the code below, which is saved in these files: {}. Import what you need from them (module name = file name without .py). Rules: only the standard library; each test is a function named test_<what_it_checks>() with no arguments, using plain `assert condition, \"message\"`; for floats use `assert vicino(a, b)`; cover the normal cases, edge cases (empty, zero, negative, very large, wrong type where relevant) and at least three realistic examples taken from the user's request; Expected values must be certain: use only trivial cases you can verify at a glance, values stated in the user's request, or values computed inside the test by an independent method (the standard library, such as datetime, math, statistics, decimal, or a slow brute-force loop). Never guess a number: a wrong expected value is worse than a missing test. Prefer property checks (identities, inverses, symmetry, monotonicity, bounds, zero and one cases) to hand-calculated numbers. Call every function exactly with the name and the parameters it has in the code; no network, no input(), no deleting or writing files outside the current folder; 6 to 12 small, fast tests, each a few lines long; do not call the functions and do not print. Output only one ```python block.", nomi.join(", ")),
                  format!("USER REQUEST:\n{}\n\nCODE:\n{codice}", domanda.chars().take(3000).collect::<String>()))
             } else {
-                ("You are a meticulous test engineer. Write JavaScript tests for the code below. The code is already loaded in the global scope: call its functions and classes directly by name, do not use require or import for it. Use only these helpers, already defined: test(name, fn), assert(cond, msg), assertEqual(actual, expected, msg) (deep, via JSON), assertClose(actual, expected, tol), assertThrows(fn, msg). Cover the normal cases, edge cases (empty, zero, negative, very large, wrong type where relevant) and at least three realistic examples taken from the user's request; work out every expected value yourself by reasoning from the request, never by calling the code under test; no network, no file access; 6 to 12 small, fast tests, each a few lines long, each starting at the beginning of a line with test(. Output only one ```javascript block with the test(...) calls.".to_string(),
+                ("You are a meticulous test engineer. Write JavaScript tests for the code below. The code is already loaded in the global scope: call its functions and classes directly by name, do not use require or import for it. Use only these helpers, already defined: test(name, fn), assert(cond, msg), assertEqual(actual, expected, msg) (deep, via JSON), assertClose(actual, expected, tol), assertThrows(fn, msg). Cover the normal cases, edge cases (empty, zero, negative, very large, wrong type where relevant) and at least three realistic examples taken from the user's request; Expected values must be certain: use only trivial cases you can verify at a glance, values stated in the user's request, or values computed inside the test by an independent method (the standard library, such as datetime, math, statistics, decimal, or a slow brute-force loop). Never guess a number: a wrong expected value is worse than a missing test. Prefer property checks (identities, inverses, symmetry, monotonicity, bounds, zero and one cases) to hand-calculated numbers. Call every function exactly with the name and the parameters it has in the code; no network, no file access; 6 to 12 small, fast tests, each a few lines long, each starting at the beginning of a line with test(. Output only one ```javascript block with the test(...) calls.".to_string(),
                  format!("USER REQUEST:\n{}\n\nCODE:\n{codice}", domanda.chars().take(3000).collect::<String>()))
             };
             let t = self.penna(p, &sis, &utente, 3000, 0.2, false).await?.0;
@@ -262,6 +267,8 @@ mod prove_del_collaudo {
         assert!(r.contains("def test_a") && r.contains("def test_b") && !r.contains("test_c") && r.starts_with("from soluzione import f"), "{r}");
         assert_eq!(ripulisci_prove("  ```javascript\ntest('a', () => assertEqual(f(1), 2));\ntest('rotta', () => { assertEqual(f(1) 2) });\ntest('b', () => assert(true));\n  ```", "js").unwrap().matches("test(").count(), 2);
         assert!(ripulisci_prove("Non so scrivere prove.", "py").is_err());
+        let tante: String = (0..30).map(|i| format!("def test_n{i}():\n    assert True\n\n")).collect();
+        assert_eq!(ripulisci_prove(&tante, "py").unwrap().matches("def test_").count(), 14);
         assert!(nome_sicuro("../x.py").is_none() && nome_sicuro("/etc/x.py").is_none() && nome_sicuro("a/b.py").is_some());
     }
 }

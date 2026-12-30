@@ -1438,6 +1438,7 @@ impl Cervello {
         let a_fondo = r["verifica"] == true;
         if a_fondo { if let Some(c) = storia[0]["content"].as_str().map(String::from) { storia[0]["content"] = format!("{c}\n\nLa verifica a fondo è attiva: il codice che scrivi verrà eseguito contro prove automatiche. Metti la logica in funzioni con nomi chiari che restituiscono un valore; in Python tieni sotto `if __name__ == \"__main__\":` tutto ciò che chiede input, apre finestre o stampa esempi. Nei calcoli scrivi i passaggi e il risultato finale con la sua unità.").into(); } }
         let (mut giri_fondo, mut nota_fondo, mut prove_fondo, base_storia) = (0usize, String::new(), collaudo::Prove::default(), storia.len());
+        let (mut meglio_fondo, mut fermi_fondo, inizio_fondo): (Option<(String, usize, Vec<String>)>, usize, std::time::Instant) = (None, 0, std::time::Instant::now());
         loop {
         let ris = loop {
             let mut corpo = json!({"messages": storia, "stream": true});
@@ -1538,34 +1539,27 @@ impl Cervello {
                     if self.collaudo_riesamina(&penna, &testo, &mut prove_fondo, fallite).await.unwrap_or(false) { esito = self.collauda(&penna, &testo, &t0, &mut prove_fondo).await; }
                 }
                 match esito {
-                    Err(e) => { nota_fondo = format!("Verifica a fondo non riuscita ({e}): ho controllato solo la sintassi."); }
-                    Ok(collaudo::Collaudo::Niente(n)) => { nota_fondo = n; }
+                    Err(e) => { if meglio_fondo.is_none() { nota_fondo = format!("Verifica a fondo non riuscita ({e}): ho controllato solo la sintassi."); } }
+                    Ok(collaudo::Collaudo::Niente(n)) => { if meglio_fondo.is_none() { nota_fondo = n; } }
                     Ok(collaudo::Collaudo::Passa { prove }) => {
-                        nota_fondo = format!("**Verifica a fondo:** {} prove eseguite, tutte superate{}.
-
-Prove: {}", prove.len(), match giri_fondo { 0 => " al primo colpo".to_string(), 1 => " dopo 1 correzione".to_string(), n => format!(" dopo {n} correzioni") }, prove.iter().take(24).map(|x| x.trim_start_matches("test_").replace('_', " ")).collect::<Vec<_>>().join(" · "));
+                        meglio_fondo = None;
+                        nota_fondo = format!("**Verifica a fondo:** {} prove eseguite, tutte superate{}.\n\nProve: {}", prove.len(), match giri_fondo { 0 => " al primo colpo".to_string(), 1 => " dopo 1 correzione".to_string(), n => format!(" dopo {n} correzioni") }, prove.iter().take(24).map(|x| x.trim_start_matches("test_").replace('_', " ")).collect::<Vec<_>>().join(" · "));
                     }
                     Ok(collaudo::Collaudo::Fallisce { passate, fallite, rapporto }) => {
+                        // Si tiene da parte la versione che ha superato più prove: una correzione non deve mai peggiorare il risultato.
+                        if meglio_fondo.as_ref().is_none_or(|(_, p, f)| passate.len() > *p || (passate.len() == *p && fallite.len() < f.len())) { meglio_fondo = Some((t0.clone(), passate.len(), fallite.clone())); fermi_fondo = 0; } else { fermi_fondo += 1; }
                         let pieno = storia.iter().map(|x| x["content"].as_str().map_or(0, str::len)).sum::<usize>() + t0.len() * 2 > m.contesto as usize * 3;
-                        if giri_fondo < collaudo::GIRI && !pieno {
+                        if giri_fondo < collaudo::GIRI && !pieno && fermi_fondo < 2 && inizio_fondo.elapsed().as_secs() < collaudo::TEMPO {
                             giri_fondo += 1;
                             v.di(json!({"stato": format!("verifica a fondo: {} prove fallite, correggo (giro {giri_fondo} di {})", fallite.len(), collaudo::GIRI)}));
                             // Solo l'ultimo tentativo resta nella storia: il contesto serve al codice, non ai tentativi vecchi.
                             while storia.len() > base_storia { storia.pop(); }
                             storia.push(json!({"role": "assistant", "content": t0}));
-                            storia.push(json!({"role": "user", "content": format!("Ho eseguito davvero delle prove automatiche su quello che hai scritto. Risultato:
-{rapporto}
-
-Trova la causa di ogni prova fallita ragionando passo per passo sul codice (o sui conti), correggi, e riscrivi per intero la risposta nello stesso formato, con il codice completo. Non cambiare ciò che già funziona.")}));
+                            storia.push(json!({"role": "user", "content": format!("Ho eseguito davvero delle prove automatiche su quello che hai scritto. Risultato:\n{rapporto}\n\nPer ogni prova fallita trova la causa ragionando passo per passo sul codice (o sui conti). Se è il codice a sbagliare, correggilo. Se invece la prova pretende un valore sbagliato o qualcosa che la richiesta non chiede, NON piegare il codice: lascialo giusto. Mantieni gli stessi nomi di funzioni e gli stessi parametri. Riscrivi per intero la risposta nello stesso formato, con il codice completo, senza includere le prove.")}));
                             v.testo.lock().unwrap().clear();
                             v.di(json!({"testo": ""}));
                             continue
                         }
-                        nota_fondo = format!("**Verifica a fondo:** dopo {giri_fondo} correzioni {} prove su {} sono superate, ma queste falliscono ancora:
-{}
-
-Controlla questi punti prima di usare il risultato: può essere sbagliato il codice oppure la prova.", passate.len(), passate.len() + fallite.len(), fallite.iter().take(10).map(|f| format!("- {f}")).collect::<Vec<_>>().join("
-"));
                     }
                 }
             }
@@ -1583,6 +1577,13 @@ Controlla questi punti prima di usare il risultato: può essere sbagliato il cod
         storia.push(json!({"role": "user", "content": format!("Il controllo automatico ha trovato questi errori nel codice che hai scritto:\n- {}\nCorreggili e riscrivi per intero la risposta, con i file completi nello stesso formato.", errori.join("\n- "))}));
         v.testo.lock().unwrap().clear();
         v.di(json!({"testo": ""}));
+        }
+        // Se non tutte le prove sono passate si consegna la versione che ne ha superate di più, dicendo quali restano.
+        if let Some((migliore, passate, fallite)) = meglio_fondo {
+            let mut t = v.testo.lock().unwrap();
+            let cambiata = t.trim() != migliore.trim();
+            *t = migliore;
+            nota_fondo = format!("**Verifica a fondo:** {} prove su {} superate{}; queste falliscono ancora:\n{}\n\nPuò essere sbagliato il codice oppure la prova stessa: controlla questi punti prima di fidarti.{}", passate, passate + fallite.len(), match giri_fondo { 0 => String::new(), 1 => " dopo 1 correzione".to_string(), n => format!(" dopo {n} correzioni") }, fallite.iter().take(8).map(|f| format!("- {}", f.chars().take(220).collect::<String>())).collect::<Vec<_>>().join("\n"), if cambiata { " Ti consegno la versione che ha superato più prove." } else { "" });
         }
         if !nota_fondo.is_empty() {
             let mut t = v.testo.lock().unwrap();
