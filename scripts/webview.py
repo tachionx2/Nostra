@@ -10,6 +10,18 @@ def collega():
             time.sleep(3)
     w = websocket.create_connection(p["webSocketDebuggerUrl"], suppress_origin=True, timeout=300)
 collega()
+def riaggancia():
+    """Se il processo dell'app e' cambiato (chiuso dal simulatore o caduto) la porta degli strumenti va ricollegata; il diario dice perche'."""
+    import subprocess
+    N = "io.github.tachionx2.nostra.prova"
+    try:
+        print("::warning::Collegamento con l'app caduto nel simulatore. Diario:\n" + subprocess.run("adb logcat -d -b crash | tail -25; adb logcat -d | grep -iE 'lowmemory|Killing|died|ActivityManager: Process' | tail -8", shell=True, capture_output=True, text=True, timeout=60).stdout[-3000:])
+        pid = subprocess.run(["adb", "shell", "pidof", N], capture_output=True, text=True, timeout=30).stdout.strip()
+        if not pid:
+            subprocess.run(["adb", "shell", "am", "start", "-W", "-n", N + "/io.github.tachionx2.nostra.MainActivity"], timeout=120); time.sleep(12)
+            pid = subprocess.run(["adb", "shell", "pidof", N], capture_output=True, text=True, timeout=30).stdout.strip()
+        subprocess.run(["adb", "forward", "tcp:9222", "localabstract:webview_devtools_remote_" + pid], timeout=30)
+    except Exception as z: print("riaggancio non riuscito:", z)
 def js(e):
     global n
     # Il simulatore a volte lascia cadere il collegamento con gli strumenti: se la pagina c'e' ancora ci si ricollega, altrimenti l'errore resta.
@@ -21,4 +33,4 @@ def js(e):
                 if m.get("id") == n: return m["result"]["result"].get("value")
         except (websocket.WebSocketConnectionClosedException, ConnectionError, BrokenPipeError) as x:
             if giro == 2: raise
-            print("collegamento con la WebView caduto, mi ricollego:", x); time.sleep(3); collega()
+            print("collegamento con la WebView caduto, mi ricollego:", x); time.sleep(3); riaggancia(); collega()

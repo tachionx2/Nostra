@@ -198,7 +198,9 @@ impl Cervello {
             *prove = Prove { testo: corpo, lingua, ultime_fallite: std::mem::take(&mut prove.ultime_fallite), riscritte: prove.riscritte, conti };
         }
         let guida = if lingua == "py" {
-            std::fs::write(dir.join("prove_nostra.py"), format!("{}\n{GUIDA_PY}", prove.testo))?;
+            // Le funzioni del codice sono già a portata di mano: una prova che dimentica l'import non deve fallire per questo.
+            let importa: String = nomi.iter().filter_map(|n| n.strip_suffix(".py")).filter(|m| !m.contains('/') && m.chars().all(|c| c.is_alphanumeric() || c == '_') && !m.starts_with(|c: char| c.is_ascii_digit())).map(|m| format!("from {m} import *\n")).collect();
+            std::fs::write(dir.join("prove_nostra.py"), format!("{importa}{}\n{GUIDA_PY}", prove.testo))?;
             "prove_nostra.py"
         } else {
             std::fs::write(dir.join("prove_nostra.js"), format!("{}\n{}\n{GUIDA_JS_DOPO}", GUIDA_JS_PRIMA.replace("__FILE__", &json!(nomi).to_string()), prove.testo))?;
