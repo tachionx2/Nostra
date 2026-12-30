@@ -98,6 +98,30 @@ fn nome_sicuro(n: &str) -> Option<String> {
     Some(n)
 }
 
+/// Dal testo del modello alle prove eseguibili: toglie i recinti (anche lasciati aperti da una risposta troncata)
+/// e scarta le singole prove scritte male, tenendo le altre. Errore = perché non se ne salva nessuna.
+pub(super) fn ripulisci_prove(t: &str, lingua: &str) -> std::result::Result<String, String> {
+    let re = regex::Regex::new(r"(?ms)^[ \t]*```[\w+-]*[^\n]*\n(.*?)(?:^[ \t]*```|\z)").unwrap();
+    let corpo = re.captures_iter(t).map(|c| c[1].to_string()).max_by_key(|c| c.len()).unwrap_or_else(|| t.to_string());
+    let (inizio, controlla): (&str, fn(&str, &str) -> Option<String>) = if lingua == "py" { (r"(?m)^def test_", crate::verifica::python) } else { (r"(?m)^test\(", crate::verifica::javascript) };
+    let tagli: Vec<usize> = regex::Regex::new(inizio).unwrap().find_iter(&corpo).map(|m| m.start()).collect();
+    let Some(&primo) = tagli.first() else { return Err("nel testo non ci sono prove".into()) };
+    let nome = if lingua == "py" { "prove.py" } else { "prove.js" };
+    if controlla(nome, &corpo).is_none() { return Ok(corpo) }
+    // Qualcosa non va: si tiene la testa (import, funzioni d'aiuto) e, una per una, le prove che stanno in piedi.
+    let testa = &corpo[..primo];
+    let mut buone = if controlla(nome, testa).is_none() { testa.to_string() } else { testa.lines().filter(|l| l.starts_with("import ") || l.starts_with("from ")).collect::<Vec<_>>().join("\n") + "\n" };
+    let (mut tenute, mut errore) = (0, String::new());
+    for (i, &da) in tagli.iter().enumerate() {
+        let pezzo = &corpo[da..tagli.get(i + 1).copied().unwrap_or(corpo.len())];
+        match controlla(nome, &format!("{buone}\n{pezzo}")) {
+            None => { buone += pezzo; if !buone.ends_with('\n') { buone.push('\n'); } tenute += 1; }
+            Some(e) => { if errore.is_empty() { errore = e; } }
+        }
+    }
+    if tenute == 0 { Err(errore) } else { Ok(buone) }
+}
+
 /// Le righe PASS/FAIL scritte dalla guida delle prove.
 pub(super) fn leggi_esito(uscita: &str) -> (Vec<String>, Vec<String>) {
     let (mut ok, mut no) = (vec![], vec![]);
@@ -155,17 +179,17 @@ impl Cervello {
                 ("You are a meticulous checker of calculations. The assistant answered a question with numeric results. Write Python test functions that recompute, independently and step by step from the data given in the QUESTION, every numeric result stated in the ANSWER, and assert that the stated value is right. Rules: only the standard library; each check is a function named test_<what_it_checks>() with no arguments; write the answer's stated value as a literal and compare it with your own computation using `assert vicino(computed, stated), \"explanation with both numbers\"` (vicino allows 1% tolerance); read the units carefully (per day, per person, once per stay...); 2 to 10 functions; do not print, do not call the functions. Output only one ```python block.".to_string(),
                  format!("QUESTION:\n{}\n\nANSWER:\n{}", domanda.chars().take(3000).collect::<String>(), risposta.chars().take(5000).collect::<String>()))
             } else if lingua == "py" {
-                (format!("You are a meticulous test engineer. Write Python test functions for the code below, which is saved in these files: {}. Import what you need from them (module name = file name without .py). Rules: only the standard library; each test is a function named test_<what_it_checks>() with no arguments, using plain `assert condition, \"message\"`; for floats use `assert vicino(a, b)`; cover the normal cases, edge cases (empty, zero, negative, very large, wrong type where relevant) and at least three realistic examples taken from the user's request; work out every expected value yourself by reasoning from the request, never by calling the code under test; no network, no input(), no deleting or writing files outside the current folder; 8 to 20 small, fast tests; do not call the functions and do not print. Output only one ```python block.", nomi.join(", ")),
+                (format!("You are a meticulous test engineer. Write Python test functions for the code below, which is saved in these files: {}. Import what you need from them (module name = file name without .py). Rules: only the standard library; each test is a function named test_<what_it_checks>() with no arguments, using plain `assert condition, \"message\"`; for floats use `assert vicino(a, b)`; cover the normal cases, edge cases (empty, zero, negative, very large, wrong type where relevant) and at least three realistic examples taken from the user's request; work out every expected value yourself by reasoning from the request, never by calling the code under test; no network, no input(), no deleting or writing files outside the current folder; 6 to 12 small, fast tests, each a few lines long; do not call the functions and do not print. Output only one ```python block.", nomi.join(", ")),
                  format!("USER REQUEST:\n{}\n\nCODE:\n{codice}", domanda.chars().take(3000).collect::<String>()))
             } else {
-                ("You are a meticulous test engineer. Write JavaScript tests for the code below. The code is already loaded in the global scope: call its functions and classes directly by name, do not use require or import for it. Use only these helpers, already defined: test(name, fn), assert(cond, msg), assertEqual(actual, expected, msg) (deep, via JSON), assertClose(actual, expected, tol), assertThrows(fn, msg). Cover the normal cases, edge cases (empty, zero, negative, very large, wrong type where relevant) and at least three realistic examples taken from the user's request; work out every expected value yourself by reasoning from the request, never by calling the code under test; no network, no file access; 8 to 20 small, fast tests. Output only one ```javascript block with the test(...) calls.".to_string(),
+                ("You are a meticulous test engineer. Write JavaScript tests for the code below. The code is already loaded in the global scope: call its functions and classes directly by name, do not use require or import for it. Use only these helpers, already defined: test(name, fn), assert(cond, msg), assertEqual(actual, expected, msg) (deep, via JSON), assertClose(actual, expected, tol), assertThrows(fn, msg). Cover the normal cases, edge cases (empty, zero, negative, very large, wrong type where relevant) and at least three realistic examples taken from the user's request; work out every expected value yourself by reasoning from the request, never by calling the code under test; no network, no file access; 6 to 12 small, fast tests, each a few lines long, each starting at the beginning of a line with test(. Output only one ```javascript block with the test(...) calls.".to_string(),
                  format!("USER REQUEST:\n{}\n\nCODE:\n{codice}", domanda.chars().take(3000).collect::<String>()))
             };
-            let t = self.penna(p, &sis, &utente, 2200, 0.2, false).await?.0;
-            let re = regex::Regex::new(r"(?ms)^```\w*[^\n]*\n(.*?)^```").unwrap();
-            let corpo = re.captures_iter(&t).map(|c| c[1].to_string()).max_by_key(|c| c.len()).unwrap_or(t);
-            let valide = if lingua == "py" { corpo.contains("def test_") && crate::verifica::python("prove.py", &corpo).is_none() } else { corpo.contains("test(") && crate::verifica::javascript("prove.js", &corpo).is_none() };
-            if !valide { return Ok(Collaudo::Niente("Verifica a fondo: il modello non è riuscito a scrivere prove eseguibili, quindi ho controllato solo la sintassi.".into())) }
+            let t = self.penna(p, &sis, &utente, 3000, 0.2, false).await?.0;
+            let corpo = match ripulisci_prove(&t, lingua) {
+                Ok(c) => c,
+                Err(e) => return Ok(Collaudo::Niente(format!("Verifica a fondo: il modello non è riuscito a scrivere prove eseguibili ({}), quindi ho controllato solo la sintassi.", e.chars().take(160).collect::<String>()))),
+            };
             *prove = Prove { testo: corpo, lingua, ultime_fallite: std::mem::take(&mut prove.ultime_fallite), riscritte: prove.riscritte, conti };
         }
         let guida = if lingua == "py" {
@@ -210,9 +234,8 @@ impl Cervello {
         p.v.di(json!({"stato": "verifica a fondo: riesamino le prove che continuano a fallire"}));
         let t = self.penna(p, "You are a meticulous test engineer reviewing your own tests. Some tests keep failing after the code was corrected twice. For each failing test decide, from the USER REQUEST alone, whether its expected value is really right. If a test expects something the request does not require, or its expected value is miscalculated, fix or remove that test. If the tests are right, return them unchanged. Output only one code block with the complete test file, in the same language and style.",
             &format!("USER REQUEST:\n{}\n\nFAILING TESTS:\n{}\n\nTEST FILE:\n{}", domanda.chars().take(3000).collect::<String>(), fallite.join("\n"), prove.testo), 2200, 0.1, false).await?.0;
-        let re = regex::Regex::new(r"(?ms)^```\w*[^\n]*\n(.*?)^```").unwrap();
-        let Some(corpo) = re.captures_iter(&t).map(|c| c[1].to_string()).max_by_key(|c| c.len()) else { return Ok(false) };
-        let valide = if prove.lingua == "py" { corpo.contains("def test_") && crate::verifica::python("prove.py", &corpo).is_none() } else { corpo.contains("test(") && crate::verifica::javascript("prove.js", &corpo).is_none() };
+        let Ok(corpo) = ripulisci_prove(&t, prove.lingua) else { prove.riscritte = true; return Ok(false) };
+        let valide = true;
         prove.riscritte = true;
         if !valide || corpo.trim() == prove.testo.trim() { return Ok(false) }
         prove.testo = corpo;
@@ -234,6 +257,11 @@ mod prove_del_collaudo {
         assert!(ha_conti("Quanto pago in totale per 3 notti a 8 euro?", "Paghi 24 euro: 8 × 3."));
         assert!(!ha_conti("Chi era Fermi?", "Un fisico nato nel 1901 e morto nel 1954."));
         assert_eq!(leggi_esito("PASS test_a\nrumore\nFAIL test_b: atteso 3\nTOTALE 1/2"), (vec!["test_a".to_string()], vec!["test_b: atteso 3".to_string()]));
+        // risposta troncata a metà dell'ultima prova, senza chiudere il recinto: si salvano le prove intere
+        let r = ripulisci_prove("Ecco:\n```python\nfrom soluzione import f\n\ndef test_a():\n    assert f(1) == 2\n\ndef test_b():\n    assert f(2) == 3\n\ndef test_c():\n    assert f(", "py").unwrap();
+        assert!(r.contains("def test_a") && r.contains("def test_b") && !r.contains("test_c") && r.starts_with("from soluzione import f"), "{r}");
+        assert_eq!(ripulisci_prove("  ```javascript\ntest('a', () => assertEqual(f(1), 2));\ntest('rotta', () => { assertEqual(f(1) 2) });\ntest('b', () => assert(true));\n  ```", "js").unwrap().matches("test(").count(), 2);
+        assert!(ripulisci_prove("Non so scrivere prove.", "py").is_err());
         assert!(nome_sicuro("../x.py").is_none() && nome_sicuro("/etc/x.py").is_none() && nome_sicuro("a/b.py").is_some());
     }
 }
