@@ -178,6 +178,14 @@ function main(replicad, params) { const { drawRoundedRectangle, makeCylinder } =
     g.click("#menu"); g.click("[data-v=persone]"); g.wait_for_timeout(500); g.click("[data-ag]"); g.wait_for_selector(".qr svg",timeout=15000); g.wait_for_timeout(300); g.screenshot(path="foto/s4.png")
     c2=b.new_context(viewport={"width":1280,"height":800},color_scheme="dark"); q=c2.new_page(); q.goto(url); q.wait_for_selector("#chatlista .voce"); q.click("#chatlista .voce >> nth=-1"); q.wait_for_timeout(900); q.screenshot(path="foto/s5.png")
     x=c2.new_page(); x.goto(url.split("#")[0].replace("127.0.0.1","localhost")); 
+    # Verifica a fondo: si attiva dal campo del messaggio; le prove girano davvero sul PC e la risposta arriva corretta
+    try:
+        w=g.context.new_page(); w.on("pageerror",lambda e: err.append("JS verifica "+str(e))); w.goto(url); w.wait_for_selector("#comp textarea")
+        ok(w.get_attribute("#vf","aria-pressed")=="false","verifica a fondo: spenta finché non la si sceglie"); w.click("#vf"); w.wait_for_selector("dialog[open] >> text=Attenzione"); w.screenshot(path="foto/v1-verifica.png"); w.locator("dialog[open] .fine button",has_text="Attiva").click(); finche(lambda: w.get_attribute("#vf","aria-pressed")=="true","verifica attiva")
+        w.fill("#comp textarea","Scrivi la funzione sconto(prezzo, percento)"); w.click("#inv"); w.wait_for_selector(".mess[data-t] .md >> text=Verifica a fondo",timeout=90000); tv=w.locator(".mess[data-t] .md").last.inner_text()
+        ok("4 prove eseguite, tutte superate dopo 1 correzione" in tv and "(100 - percento) / 100" in tv and "prezzo - percento" not in tv,"verifica a fondo: prove eseguite, errore trovato e corretto prima della risposta ("+tv[-110:].replace("\n"," ")+")"); w.screenshot(path="foto/v2-verificato.png")
+        w.reload(); w.wait_for_selector("#comp textarea"); ok(w.get_attribute("#vf","aria-pressed")=="true","verifica a fondo: la scelta resta"); w.click("#vf"); finche(lambda: w.get_attribute("#vf","aria-pressed")=="false","verifica spenta"); w.close()
+    except Exception as e: ok(False,"verifica a fondo "+str(e)[:400])
     # Esperto: schede preparate dal modello, addestramento, prova ed esportazione di un file che risponde da solo
     try:
         ex=api("progetto_salva",nome="Casa Torre")["id"]; api("documento_aggiungi",progetto=ex,nome="Regolamento.txt",testo="Regolamento della casa. Il check-in è dalle 15:00 alle 20:00 e il check-out entro le 10:30. Il parcheggio privato costa 8 euro al giorno e va prenotato. La spiaggia più vicina è a 600 metri dalla casa.")

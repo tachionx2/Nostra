@@ -92,6 +92,13 @@ try:
             if os.name == 'nt': _sp.run(['taskkill', '/F', '/T', '/PID', str(pm.pid)], capture_output=True); _sp.run(['taskkill', '/F', '/IM', 'llama-server.exe'], capture_output=True) if False else None
             else: pm.kill()
     except Exception as e: print('::warning::Prova dell esperto che ragiona non riuscita:', str(e)[:300])
+    # Verifica a fondo con il modello vero: prove scritte dal modello, eseguite davvero, correzioni. Informativo: dipende dal modello.
+    try:
+        import time as _t
+        for dq in ['Scrivi in Python una funzione rata_mutuo(capitale, tasso_annuo_percento, anni) che calcola la rata mensile con ammortamento alla francese; con tasso zero la rata è capitale diviso il numero di mesi.', 'Scrivi in Python una funzione giorni_tra(data1, data2) che dà i giorni tra due date scritte come GG/MM/AAAA, e una funzione bisestile(anno).', 'Un artigiano lavora 6 ore e mezza a 38 euro all ora, usa materiali per 142,50 euro e applica l IVA al 22% su tutto. Quanto paga il cliente in totale?']:
+            t0 = _t.time(); vf = api('chat_invia', testo=dq, cerca='no', verifica=True); tf = testo(vf)
+            print('VERIFICA A FONDO', round(_t.time() - t0), 's |', [x['stato'] for x in vf if 'stato' in x and 'verifica' in x['stato']], '|', tf.split('---')[-1].strip().replace('\n', ' ')[:500] if 'Verifica a fondo' in tf else 'NESSUNA NOTA: ' + tf[-200:].replace('\n', ' '))
+    except Exception as e: print('::warning::Prova della verifica a fondo non riuscita:', str(e)[:300])
     # Riferimenti incrociati con il modello vero: una chat nuova risponde usando un'altra chat collegata. Informativo: dipende dal modello.
     try:
         ca = api('chat_invia', testo='Prendi nota: il codice del cancello è 4729 e il custode si chiama Ottavio.', cerca='no')[0]['chat']

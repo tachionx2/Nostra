@@ -45,6 +45,8 @@ mod opera;
 mod film;
 #[path = "esperto.rs"]
 mod esperto;
+#[path = "collaudo.rs"]
+mod collaudo;
 #[path = "archivio.rs"]
 mod archivio;
 
@@ -1433,6 +1435,9 @@ impl Cervello {
         let mut riletto = false;
         // Se la richiesta non entra nel contesto del modello, si accorciano le fonti (o la storia più vecchia) e si riprova.
         let (mut stretta, mut parte) = (0, 1.0f64);
+        let a_fondo = r["verifica"] == true;
+        if a_fondo { if let Some(c) = storia[0]["content"].as_str().map(String::from) { storia[0]["content"] = format!("{c}\n\nLa verifica a fondo è attiva: il codice che scrivi verrà eseguito contro prove automatiche. Metti la logica in funzioni con nomi chiari che restituiscono un valore; in Python tieni sotto `if __name__ == \"__main__\":` tutto ciò che chiede input, apre finestre o stampa esempi. Nei calcoli scrivi i passaggi e il risultato finale con la sua unità.").into(); } }
+        let (mut giri_fondo, mut nota_fondo, mut prove_fondo, base_storia) = (0usize, String::new(), collaudo::Prove::default(), storia.len());
         loop {
         let ris = loop {
             let mut corpo = json!({"messages": storia, "stream": true});
@@ -1524,6 +1529,46 @@ impl Cervello {
         }
         let errori = if solo || compito == "traduzione" { vec![] } else { crate::verifica::risposta(&t0) };
         if errori.is_empty() {
+            // Verifica a fondo: le prove vengono eseguite davvero, e ciò che fallisce torna al modello.
+            if a_fondo && !solo && compito != "traduzione" {
+                let penna = opera::Penna { mo: Motore { base: motore.base.clone(), chiave: motore.chiave.clone(), remoto: motore.remoto.clone() }, m, v };
+                let mut esito = self.collauda(&penna, &testo, &t0, &mut prove_fondo).await;
+                // Le stesse prove fallite due volte di fila: può essere sbagliata la prova. Si riesamina e si riprova sullo stesso codice.
+                if let Ok(collaudo::Collaudo::Fallisce { fallite, .. }) = &esito {
+                    if self.collaudo_riesamina(&penna, &testo, &mut prove_fondo, fallite).await.unwrap_or(false) { esito = self.collauda(&penna, &testo, &t0, &mut prove_fondo).await; }
+                }
+                match esito {
+                    Err(e) => { nota_fondo = format!("Verifica a fondo non riuscita ({e}): ho controllato solo la sintassi."); }
+                    Ok(collaudo::Collaudo::Niente(n)) => { nota_fondo = n; }
+                    Ok(collaudo::Collaudo::Passa { prove }) => {
+                        nota_fondo = format!("**Verifica a fondo:** {} prove eseguite, tutte superate{}.
+
+Prove: {}", prove.len(), match giri_fondo { 0 => " al primo colpo".to_string(), 1 => " dopo 1 correzione".to_string(), n => format!(" dopo {n} correzioni") }, prove.iter().take(24).map(|x| x.trim_start_matches("test_").replace('_', " ")).collect::<Vec<_>>().join(" · "));
+                    }
+                    Ok(collaudo::Collaudo::Fallisce { passate, fallite, rapporto }) => {
+                        let pieno = storia.iter().map(|x| x["content"].as_str().map_or(0, str::len)).sum::<usize>() + t0.len() * 2 > m.contesto as usize * 3;
+                        if giri_fondo < collaudo::GIRI && !pieno {
+                            giri_fondo += 1;
+                            v.di(json!({"stato": format!("verifica a fondo: {} prove fallite, correggo (giro {giri_fondo} di {})", fallite.len(), collaudo::GIRI)}));
+                            // Solo l'ultimo tentativo resta nella storia: il contesto serve al codice, non ai tentativi vecchi.
+                            while storia.len() > base_storia { storia.pop(); }
+                            storia.push(json!({"role": "assistant", "content": t0}));
+                            storia.push(json!({"role": "user", "content": format!("Ho eseguito davvero delle prove automatiche su quello che hai scritto. Risultato:
+{rapporto}
+
+Trova la causa di ogni prova fallita ragionando passo per passo sul codice (o sui conti), correggi, e riscrivi per intero la risposta nello stesso formato, con il codice completo. Non cambiare ciò che già funziona.")}));
+                            v.testo.lock().unwrap().clear();
+                            v.di(json!({"testo": ""}));
+                            continue
+                        }
+                        nota_fondo = format!("**Verifica a fondo:** dopo {giri_fondo} correzioni {} prove su {} sono superate, ma queste falliscono ancora:
+{}
+
+Controlla questi punti prima di usare il risultato: può essere sbagliato il codice oppure la prova.", passate.len(), passate.len() + fallite.len(), fallite.iter().take(10).map(|f| format!("- {f}")).collect::<Vec<_>>().join("
+"));
+                    }
+                }
+            }
             if correzioni > 0 { v.di(json!({"avviso": "Controllo automatico: ho trovato e corretto errori nel codice prima di consegnarlo."})); }
             break
         }
@@ -1538,6 +1583,11 @@ impl Cervello {
         storia.push(json!({"role": "user", "content": format!("Il controllo automatico ha trovato questi errori nel codice che hai scritto:\n- {}\nCorreggili e riscrivi per intero la risposta, con i file completi nello stesso formato.", errori.join("\n- "))}));
         v.testo.lock().unwrap().clear();
         v.di(json!({"testo": ""}));
+        }
+        if !nota_fondo.is_empty() {
+            let mut t = v.testo.lock().unwrap();
+            *t = format!("{}\n\n---\n{nota_fondo}", t.trim_end());
+            v.di(json!({"testo": t.clone()}));
         }
         let t = v.testo.lock().unwrap().clone();
         if let Some(p) = prog {

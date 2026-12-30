@@ -634,3 +634,43 @@ async fn esperto_cotto_ed_esportato() {
     e(json!({"op": "chat_elimina", "id": ch, "definitivo": true})).await;
     assert!(e(json!({"op": "esperto", "tipo": "chat", "id": ch})).await[0]["errore"].is_string());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn verifica_a_fondo() {
+    let b = banco();
+    let c = &b.c;
+    let chi = c.proprietario().unwrap();
+    let e = |r: Value| { let (c, chi) = (c.clone(), chi.clone()); async move { match c.esegui(&chi, r).await { Ok(x) => tutto(x).await, Err(e) => vec![json!({"errore": e.to_string()})] } } };
+    if std::process::Command::new("python3").arg("--version").output().is_err() { eprintln!("python3 non c'è: prova saltata"); return }
+    // senza la verifica a fondo la funzione sbagliata passa così com'è (la sintassi è giusta)
+    let v = e(json!({"op": "chat_invia", "testo": "Scrivi la funzione sconto(prezzo, percento)", "cerca": "no"})).await;
+    assert!(testo(&v).contains("prezzo - percento") && !testo(&v).contains("Verifica a fondo"), "{}", testo(&v));
+    // con la verifica: le prove girano davvero, falliscono, il modello corregge e alla fine passano tutte
+    let v = e(json!({"op": "chat_invia", "testo": "Scrivi la funzione sconto(prezzo, percento)", "cerca": "no", "verifica": true})).await;
+    let t = testo(&v);
+    assert_eq!(v.last().unwrap()["esito"], "ok", "{:?}", v.last());
+    assert!(t.contains("(100 - percento) / 100") && !t.contains("prezzo - percento"), "{t}");
+    assert!(t.contains("**Verifica a fondo:** 4 prove eseguite, tutte superate dopo 1 correzione") && t.contains("venti per cento") && t.contains("negativo rifiutato"), "{t}");
+    assert!(v.iter().any(|x| x["stato"].as_str().is_some_and(|s| s.contains("prove fallite, correggo"))), "{v:?}");
+    // JavaScript, se c'è Node
+    if std::process::Command::new("node").arg("--version").output().is_ok() {
+        let t = testo(&e(json!({"op": "chat_invia", "testo": "Scrivi la funzione conIva(x)", "cerca": "no", "verifica": true})).await);
+        assert!(t.contains("x * 1.22") && t.contains("3 prove eseguite, tutte superate dopo 1 correzione"), "{t}");
+    }
+    // i conti: il totale sbagliato viene ricalcolato e corretto
+    let t = testo(&e(json!({"op": "chat_invia", "testo": "Quanto pago in più per tre notti con cane e parcheggio a 8 euro?", "cerca": "no", "verifica": true})).await);
+    assert!(t.contains("Totale = 34 euro") && t.contains("1 prove eseguite, tutte superate dopo 1 correzione"), "{t}");
+    // una prova sbagliata che continua a fallire viene riesaminata, non si rovina il codice giusto
+    let t = testo(&e(json!({"op": "chat_invia", "testo": "Scrivi la funzione sconto(prezzo, percento), prova ostinata", "cerca": "no", "verifica": true})).await);
+    assert!(t.contains("(100 - percento) / 100") && t.contains("2 prove eseguite, tutte superate"), "{t}");
+    // un programma che non finisce mai non blocca Nostra: dopo i tentativi la risposta dichiara cosa fallisce ancora
+    unsafe { std::env::set_var("NOSTRA_COLLAUDO_SECONDI", "2") };
+    let v = e(json!({"op": "chat_invia", "testo": "Scrivi la funzione ciclo", "cerca": "no", "verifica": true})).await;
+    let t = testo(&v);
+    assert!(v.last().unwrap()["esito"] == "ok" && t.contains("falliscono ancora") && t.contains("tempo scaduto") && t.contains("dopo 4 correzioni"), "{t}");
+    unsafe { std::env::remove_var("NOSTRA_COLLAUDO_SECONDI") };
+    assert!(!std::fs::read_dir(b.dir.join("tmp")).map(|d| d.flatten().any(|f| f.file_name().to_string_lossy().starts_with("collaudo-"))).unwrap_or(false), "le cartelle di prova vanno tolte");
+    // una risposta senza codice né conti resta com'è
+    let t = testo(&e(json!({"op": "chat_invia", "testo": "Ciao, come stai?", "cerca": "no", "verifica": true})).await);
+    assert!(!t.contains("Verifica a fondo"), "{t}");
+}
