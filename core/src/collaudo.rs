@@ -200,7 +200,9 @@ impl Cervello {
         let guida = if lingua == "py" {
             // Le funzioni del codice sono già a portata di mano: una prova che dimentica l'import non deve fallire per questo.
             let importa: String = nomi.iter().filter_map(|n| n.strip_suffix(".py")).filter(|m| !m.contains('/') && m.chars().all(|c| c.is_alphanumeric() || c == '_') && !m.starts_with(|c: char| c.is_ascii_digit())).map(|m| format!("from {m} import *\n")).collect();
-            std::fs::write(dir.join("prove_nostra.py"), format!("{importa}{}\n{GUIDA_PY}", prove.testo))?;
+            // Anche i moduli più comuni della libreria standard: una prova che usa `date` o `math` senza importarli non deve fallire per questo.
+            let comuni = "import math, statistics, decimal, fractions, itertools, functools, collections, re, json, random, string, datetime as _dt\nfrom datetime import date, timedelta\nfrom decimal import Decimal\nfrom fractions import Fraction\n";
+            std::fs::write(dir.join("prove_nostra.py"), format!("{comuni}{importa}{}\n{GUIDA_PY}", prove.testo))?;
             "prove_nostra.py"
         } else {
             std::fs::write(dir.join("prove_nostra.js"), format!("{}\n{}\n{GUIDA_JS_DOPO}", GUIDA_JS_PRIMA.replace("__FILE__", &json!(nomi).to_string()), prove.testo))?;

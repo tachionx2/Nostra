@@ -15,7 +15,7 @@ def riaggancia():
     import subprocess
     N = "io.github.tachionx2.nostra.prova"
     try:
-        print("::warning::Collegamento con l'app caduto nel simulatore. Diario:\n" + subprocess.run("adb logcat -d -b crash | tail -25; adb logcat -d | grep -iE 'lowmemory|Killing|died|ActivityManager: Process' | tail -8", shell=True, capture_output=True, text=True, timeout=60).stdout[-3000:])
+        print("::warning::Collegamento con l'app caduto nel simulatore. Diario:\n" + subprocess.run("adb logcat -d -b crash | tail -40; adb logcat -d -b events | grep -E 'am_proc_died|am_kill|am_crash|am_low_memory|am_anr' | tail -12; adb logcat -d | grep -E 'lmkd|lowmemorykiller|has died|Fatal signal|F DEBUG|F libc|tombstone|panicked|nostra' | tail -40; adb shell cat /proc/meminfo | head -4", shell=True, capture_output=True, text=True, timeout=60).stdout[-7000:])
         pid = subprocess.run(["adb", "shell", "pidof", N], capture_output=True, text=True, timeout=30).stdout.strip()
         if not pid:
             subprocess.run(["adb", "shell", "am", "start", "-W", "-n", N + "/io.github.tachionx2.nostra.MainActivity"], timeout=120); time.sleep(12)

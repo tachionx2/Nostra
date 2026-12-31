@@ -1578,6 +1578,10 @@ impl Cervello {
         v.testo.lock().unwrap().clear();
         v.di(json!({"testo": ""}));
         }
+        // La verifica era chiesta ma non è mai partita perché il codice non supera nemmeno il controllo di sintassi: va detto.
+        if a_fondo && nota_fondo.is_empty() && meglio_fondo.is_none() && !crate::verifica::risposta(&v.testo.lock().unwrap()).is_empty() {
+            nota_fondo = "**Verifica a fondo:** il codice ha ancora errori di sintassi dopo le correzioni, quindi le prove non sono state eseguite. Non usarlo così com'è.".into();
+        }
         // Se non tutte le prove sono passate si consegna la versione che ne ha superate di più, dicendo quali restano.
         if let Some((migliore, passate, fallite)) = meglio_fondo {
             let mut t = v.testo.lock().unwrap();
